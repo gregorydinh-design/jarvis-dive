@@ -259,7 +259,7 @@ console.log('\n10. Commandes vocales : analyseur + outils');
   refused = false;
   try { applyToolCall(base, { name: 'remove_gas', args: { mix: 'Air' } }); } catch (e) { refused = e.code === 'x_REMOVE_BOTTOM'; }
   check('Impossible de retirer le gaz fond', refused);
-  check('9 outils exposés au LLM', TOOLS.length === 9);
+  check('11 outils exposés au LLM', TOOLS.length === 11);
   // Le plan issu d'une commande est identique au plan saisi à la main
   const fromVoice = planDive({ ...full, gases: full.gases.map((g) => ({ ...parseGas(g.mix, g.switchDepth), volume: g.volume, startPressure: g.startPressure })) });
   const byHand = planDive({ depth: 40, bottomTime: 25, gfLow: 85, gfHigh: 85, gases: [parseGas('EAN27'), parseGas('EAN47', 12), parseGas('O2', 6)] });
@@ -493,7 +493,75 @@ console.log('\n18. Comparaison avec Subsurface 6.0.5873 (relevés du 29/12/2026)
   check('GF 30/70 : JARVIS plus court de 4 min au plus (interpolation des GF)', diff <= 0 && diff >= -4, `écart ${diff.toFixed(1)} min`);
 }
 
-console.log('\n19. Temps de fond optimal');
+console.log('\n19. Sécurité : une phrase ambiguë ne modifie jamais le plan');
+{
+  const st = { depth: 40, bottomTime: 25, gfLow: 85, gfHigh: 85, lastStop: 3, repetitive: false, surfaceInterval: 60,
+    gases: [{ mix: 'EAN27', switchDepth: null, volume: 24, startPressure: 200 }, { mix: 'EAN47', switchDepth: 12, volume: 7, startPressure: 200 }] };
+  const rejected = [
+    'palier de sécurité 3 minutes à 5 mètres', '3 minutes de palier à 5 mètres', 'ajoute 2 minutes au palier de 6 mètres',
+    'ajoute un stage de 50', 'ajoute un stage de 7 litres', 'bloc de 50', 'mets moi 45 mètres 30 minutes air, 50 à 21 et oxy à 6',
+    'remonte à 30 mètres après 10 minutes', 'remonter à 30 mètres', 'vitesse de remontée 9 mètres par minute',
+    "j'ai fait une plongée ce matin à 30 mètres 40 minutes", '30 minutes à 40 mètres puis 10 minutes à 20 mètres',
+    'combien de temps à 6 mètres ?', '32,5 mètres 20 minutes', 'cent dix mètres 20 minutes', '40 mètres 25 minutes, 32 pour cent',
+    'safety stop 3 minutes at 5 meters', 'first dive 30 meters 40 minutes',
+  ];
+  for (const q of rejected) {
+    const u = understand(q, st);
+    check(`Refusée : « ${q} »`, !u.calls.length && !!u.rejected, u.rejected || JSON.stringify(u.calls));
+  }
+  const said = (q, s = st) => { const u = understand(q, s); if (u.rejected) throw new Error(`refusée : ${u.rejected}`); return applyToolCalls(s, u.calls).state; };
+  const ls = said('dernier palier à 6 mètres');
+  check('« dernier palier à 6 mètres » règle le dernier palier, pas la profondeur', ls.lastStop === 6 && ls.depth === 40);
+  const mix = said('40 mètres 30 minutes, dernier palier à 6 mètres');
+  check('Profondeur, temps et dernier palier dans la même phrase', mix.depth === 40 && mix.bottomTime === 30 && mix.lastStop === 6);
+  const dp = said("le DP veut qu'on sorte à 45 minutes");
+  check('« le DP veut qu\'on sorte à 45 minutes » = limite, pas le temps fond', dp.runtimeLimit === 45 && dp.bottomTime === 25);
+  const code = (q, s = st) => { try { said(q, s); return 'OK'; } catch (e) { return e.code; } };
+  check('Dernier palier à 5 m refusé', code('dernier palier à 5 mètres') === 'x_LAST_STOP');
+  check('Intervalle sans plongée successive : refusé, temps fond inchangé', code('intervalle de surface 90 minutes') === 'x_NOT_REPETITIVE');
+  const si = said('intervalle de surface 1h30', { ...st, repetitive: true });
+  check('« intervalle de surface 1h30 » = 90 min, temps fond inchangé', si.surfaceInterval === 90 && si.bottomTime === 25);
+  check('« une heure et quart » = 75 min', said('30 mètres une heure et quart').bottomTime === 75);
+  check('« un quart d\'heure » = 15 min', said("30 mètres un quart d'heure").bottomTime === 15);
+  check('« combien de temps je peux rester à 30 mètres ? » : profondeur prise en compte', said('combien de temps je peux rester à 30 mètres ?').depth === 30);
+
+  // LLM : un nombre jamais prononcé est refusé, et une phrase ambiguë ne lui est pas confiée
+  const llm = (out) => async () => JSON.stringify({ calls: [], facts: [], note: '', ...out });
+  const wrong = await interpret('allez on tente trente-deux sous la quille', st, [], llm({ calls: [{ name: 'set_dive', args: { depth: 60 } }] }));
+  check('LLM : nombre inventé refusé', !wrong.calls.length && !!wrong.rejected);
+  const good = await interpret('allez on tente trente-deux sous la quille', st, [], llm({ calls: [{ name: 'set_dive', args: { depth: 32 } }] }));
+  check('LLM : nombre prononcé accepté', good.calls.length === 1 && !good.rejected);
+  let called = false;
+  await interpret('palier de sécurité 3 minutes à 5 mètres', st, [], async () => { called = true; return '{}'; });
+  check('LLM non consulté pour une phrase refusée', !called);
+}
+
+console.log('\n20. Sécurité : hypoxie et manque de gaz');
+{
+  const c = (g, v) => ({ ...g, volume: v, startPressure: 200 });
+  const has = (p, code) => p.warnings.some((w) => w.code === code && w.level === 'danger');
+  const hyp = (m) => has(planDive({ depth: 60, bottomTime: 15, gases: [parseGas(m)] }), 'HYPOXIC');
+  check('TX10/70 : alerte d\'hypoxie', hyp('10/70'));
+  check('TX15/45 : alerte d\'hypoxie', hyp('15/45'));
+  check('TX18/45 et air : pas d\'alerte', !hyp('18/45') && !hyp('Air'));
+
+  const input = { depth: 90, bottomTime: 20, gases: [c(parseGas('10/70'), 24), c(parseGas('EAN50', 21), 12), c(parseGas('O2', 6), 12)] };
+  const p = planDive(input);
+  const g = p.gases[0];
+  check('Litres manquants = besoin − contenu du bloc', g.missingLiters > 0 && Math.abs(g.missingLiters - (g.liters - 4800)) <= 1, `${g.missingLiters} L`);
+  check('Pression brute négative conservée', g.endPressure < 0);
+  check('Bloc suffisant : 0 L manquant', p.gases[1].missingLiters === 0);
+  for (const lang of ['fr', 'en']) {
+    const txt = renderFacts([{ id: 'summary' }], { plan: p, input, t: makeT(lang) }, lang);
+    check(`Résumé vocal (${lang}) : hypoxie et manque annoncés`, txt.includes(String(g.missingLiters)) && /hypox/.test(txt), txt);
+    const all = renderFacts([{ id: 'gas_all' }], { plan: p, input, t: makeT(lang) }, lang);
+    check(`Gaz (${lang}) : litres manquants, pas « 0 bar »`, all.includes(String(g.missingLiters)) && !/ 0 bar/.test(all), all);
+  }
+  const low = planDive({ depth: 40, bottomTime: 25, gases: [c(parseGas('Air'), 18)] });
+  check('Sous la réserve sans manque : alerte de réserve inchangée', low.gases[0].missingLiters === 0 && low.warnings.some((w) => w.code === 'RESERVE' && !w.key));
+}
+
+console.log('\n21. Temps de fond optimal');
 {
   const c = (g, v, b = 200) => ({ ...g, volume: v, startPressure: b });
   const EAN27 = parseGas('EAN27'), EAN47 = parseGas('EAN47', 12), O2 = parseGas('O2', 6);
@@ -530,6 +598,7 @@ console.log('\n19. Temps de fond optimal');
   check('Bloc bien trop petit : aucun temps proposé', (() => { const o = optimalBottomTime({ depth: 40, gases: [c(parseGas('Air'), 5)] }); return o.status === 'none' && o.max === null && o.limits.length > 0; })());
   check('Aucune limite atteinte : plafond signalé', (() => { const o = optimalBottomTime({ depth: 6, gases: [c(parseGas('Air'), 100)] }); return o.status === 'capped' && o.max === OPTIMAL_LIMITS.upTo; })());
   check('Entrée invalide : erreur, pas de résultat', [{ depth: NaN }, { depth: 0 }, { descentRate: NaN }, { descentRate: 0 }, { reservePressure: NaN }, { gfLow: NaN }].every((x) => { try { optimalBottomTime({ ...real, ...x }); return false; } catch (e) { return !!e.code; } }));
+  check('Gaz hypoxique en surface : aucun temps proposé', (() => { const o = optimalBottomTime({ depth: 60, gases: [c(parseGas('10/70'), 24)] }); return o.status === 'blocked' && o.limits.some((l) => l.code === 'HYPOXIC'); })());
   const second = withPreviousDive(real, { ...real, bottomTime: 25 }, 60).input;
   check('Plongée successive : temps plus court', optimalBottomTime(second).max < optimalBottomTime(real).max, `${optimalBottomTime(second).max} min`);
   // Phrases : chaque cas, dans les deux langues, sans clé ni paramètre manquant
@@ -541,6 +610,8 @@ console.log('\n19. Temps de fond optimal');
   const st0 = { depth: 40, bottomTime: 20, gfLow: 85, gfHigh: 85, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
   const ids = (q) => understand(q, st0).facts.map((f) => f.id).join();
   check('« quel est le temps de fond optimal ? »', ids('quel est le temps de fond optimal ?') === 'max_bottom' && ids('temps fond optimal') === 'max_bottom' && ids('best bottom time') === 'max_bottom');
+  const asked = understand('quel est le temps de fond optimal à 30 mètres ?', st0);
+  check('« … optimal à 30 mètres ? » : profondeur prise en compte', !asked.rejected && asked.calls.length === 1 && asked.calls[0].args.depth === 30 && asked.facts.some((f) => f.id === 'max_bottom'), JSON.stringify(asked));
 }
 
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);

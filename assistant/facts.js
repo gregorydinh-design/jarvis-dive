@@ -17,7 +17,7 @@ export const FACT_IDS = [
 const TXT = {
   fr: {
     noStop: (ndl) => `Aucun palier obligatoire, il te reste ${ndl} minutes de marge au fond.`,
-    summary: (p) => `${firstStop(p, 'fr')} Durée totale de remontée ${r(p.tts)} minutes, runtime ${r(p.runtime)} minutes.`,
+    summary: (p) => `${firstStop(p, 'fr')} Durée totale de remontée ${r(p.tts)} minutes, runtime ${r(p.runtime)} minutes.${critical(p, 'fr')}`,
     stops: (p) => (p.stops.length ? `Paliers : ${p.stops.map((s) => `${s.depth} mètres ${s.duration} minute${s.duration > 1 ? 's' : ''} en ${say(s.gas, 'fr')}`).join(', ')}.` : TXT.fr.noStop(p.ndl)),
     first_stop: (p) => firstStop(p, 'fr'),
     longest_stop: (p) => {
@@ -27,7 +27,7 @@ const TXT = {
     },
     tts: (p) => `Durée totale de remontée : ${r(p.tts)} minutes.`,
     runtime: (p) => `Runtime total : ${r(p.runtime)} minutes.`,
-    gas: (g, reserve) => (Number.isFinite(g.endPressure)
+    gas: (g, reserve) => (g.missingLiters > 0 ? `${cap(say(g.name, 'fr'))} : il manque ${g.missingLiters} litres, le bloc ne suffit pas.` : Number.isFinite(g.endPressure)
       ? `${cap(say(g.name, 'fr'))} : ${r(Math.max(0, g.endPressure))} bars en sortie${g.endPressure < reserve ? `, sous la réserve de ${reserve} bars` : ''}.`
       : `${cap(say(g.name, 'fr'))} : bloc non renseigné.`),
     min_gas: (p) => (p.minGas.bar == null ? 'Gaz minimum : bloc fond non renseigné.'
@@ -52,7 +52,7 @@ const TXT = {
   },
   en: {
     noStop: (ndl) => `No mandatory stop, ${ndl} minutes of margin left at the bottom.`,
-    summary: (p) => `${firstStop(p, 'en')} Time to surface ${r(p.tts)} minutes, runtime ${r(p.runtime)} minutes.`,
+    summary: (p) => `${firstStop(p, 'en')} Time to surface ${r(p.tts)} minutes, runtime ${r(p.runtime)} minutes.${critical(p, 'en')}`,
     stops: (p) => (p.stops.length ? `Stops: ${p.stops.map((s) => `${s.depth} meters ${s.duration} minute${s.duration > 1 ? 's' : ''} on ${say(s.gas, 'en')}`).join(', ')}.` : TXT.en.noStop(p.ndl)),
     first_stop: (p) => firstStop(p, 'en'),
     longest_stop: (p) => {
@@ -62,7 +62,7 @@ const TXT = {
     },
     tts: (p) => `Time to surface: ${r(p.tts)} minutes.`,
     runtime: (p) => `Total runtime: ${r(p.runtime)} minutes.`,
-    gas: (g, reserve) => (Number.isFinite(g.endPressure)
+    gas: (g, reserve) => (g.missingLiters > 0 ? `${cap(say(g.name, 'en'))}: ${g.missingLiters} liters short, the cylinder is not enough.` : Number.isFinite(g.endPressure)
       ? `${cap(say(g.name, 'en'))}: ${r(Math.max(0, g.endPressure))} bar at the end${g.endPressure < reserve ? `, below the ${reserve} bar reserve` : ''}.`
       : `${cap(say(g.name, 'en'))}: cylinder not set.`),
     min_gas: (p) => (p.minGas.bar == null ? 'Minimum gas: bottom cylinder not set.'
@@ -90,7 +90,7 @@ const TXT = {
 const r = (x) => Math.round(x);
 // Traduction des alertes : fournie par l'app (i18n) ; sinon message français du moteur.
 let translate = null;
-const msgOf = (w) => (translate && w.params ? translate('w_' + w.code, w.params) : w.message);
+const msgOf = (w) => (translate && w.params ? translate('w_' + (w.key || w.code), w.params) : w.message);
 // Messages d'alerte lisibles à voix haute : « EAN27 » → « nitrox 27 », « O2 » → « oxygène »
 const spokenMsg = (m, lang) => String(m)
   .replace(/\bTX(\d+)\/(\d+)/g, 'trimix $1 $2')
@@ -122,10 +122,18 @@ function dangers(p, lang) {
   return (lang === 'fr' ? ' Attention : ' : ' Warning: ') + d.map((w) => spokenMsg(msgOf(w), lang)).join('. ') + '.';
 }
 
+// Ce qui rend le plan irréalisable, à annoncer même dans le résumé court.
+function critical(p, lang) {
+  const d = p.warnings.filter((w) => w.code === 'HYPOXIC' || w.key === 'GAS_SHORT');
+  if (!d.length) return '';
+  return (lang === 'fr' ? ' Attention, plan irréalisable : ' : ' Warning, this plan cannot be dived: ') + d.map((w) => spokenMsg(msgOf(w), lang)).join('. ') + '.';
+}
+
 function lowest(p, lang) {
   const withCyl = p.gases.filter((g) => Number.isFinite(g.endPressure));
   if (!withCyl.length) return '';
   const g = withCyl.reduce((a, b) => (b.endPressure < a.endPressure ? b : a));
+  if (g.missingLiters > 0) return ''; // déjà annoncé dans les alertes
   return TXT[lang].lowest(g.name, r(Math.max(0, g.endPressure)));
 }
 

@@ -28,8 +28,12 @@ export function normalize(text) {
   s = s.replace(/\be\s?a\s?n\b/g, 'ean').replace(/\bian\b/g, 'ean').replace(/\bo\s?2\b/g, 'o2');
   s = s.replace(/\b(?:une )?(dizaine|quinzaine|vingtaine|trentaine|quarantaine|cinquantaine|soixantaine)(?: de)?\b/g, (_, w) => String(APPROX[w]));
   s = s.replace(/\b(?:une )?demi[\s-]?heure\b|\bhalf an hour\b/g, '30 minutes');
-  s = s.replace(/\b(?:une|an|one) (?:heure|hour)\b/g, '60 minutes');
+  s = s.replace(/\b(?:un )?quart d heure\b/g, '15 minutes').replace(/\b(\d+|trois) 15 minutes\b/g, '45 minutes');
+  s = s.replace(/\ban hour\b/g, '1 hour');
   s = wordsToNumbers(s);
+  // Heures : « une heure », « 1h30 », « une heure et demie » → minutes
+  s = s.replace(/\b(\d{1,2})\s?(?:h|heures?|hours?)(?:\s?(?:(et demie?|and a half)|(et quart)|(\d{1,2})(?!\s?(?:m|metres?|meters?)\b)(?:\s?(?:minutes?|mins?|mn))?))?\b/g,
+    (_, h, half, quarter, m) => `${60 * +h + (half ? 30 : quarter ? 15 : +(m || 0))} minutes`);
   // Jargon : « au 32 », « du 50 » = nitrox (nombre 21 à 99 non suivi d'une unité)
   s = s.replace(/\b(au|du) (2[1-9]|[3-9]\d)\b(?!\s?(?:metres?|meters?|m\b|min|minutes?|mn\b|bars?|b\b|l\b|litres?|liters?|%))/g, '$1 ean$2');
   return ` ${s} `;
@@ -38,6 +42,11 @@ export function normalize(text) {
 const GAS = String.raw`(?:(air)|(oxygene|oxygen|oxy|o2)|(?:nitrox|eanx|ean|nx)\s?(\d{2})|(?:trimix|tx|tmx)\s?(\d{1,2})\s?(?:\/|sur|over|\s)\s?(\d{1,2}))`;
 const MIN = String.raw`(?:minutes?|mins?|mn)`;
 const MET = String.raw`(?:metres?|meters?|m)`;
+
+// Sujets autres que la profondeur maximale ou le temps fond, suivis (ou précédés) d'un nombre
+const TOPIC = String.raw`(?:paliers?|stops?|surface|intervalle?|vitesse|speed|rate|remonte\w*|ascen[dt]\w*|ce matin|hier|tout a l heure|premiere plongee|plongee precedente|j ai (?:fait|plonge)|this morning|yesterday|previous dive|first dive|i did)`;
+const OTHER_TOPIC = new RegExp(String.raw`\b${TOPIC}\b[^0-9]{0,30}\d+(?:\s?(?:${MET}|${MIN}))?\b|\b\d+\s?(?:${MET}|${MIN})\s(?:(?:de|du|d|des|au|aux|en|a|la|le|l|of|at|for|the)\s)*${TOPIC}\b`);
+const MAX_TIME = /\b(?:temps (?:de )?(?:fond )?(?:max(?:imum|i)?|optimal|ideal)|combien de temps (?:je peux|on peut|peut on|puis je)|rester combien|(?:max(?:imum)?|optimal|best) bottom time|how long can (?:i|we)|sans palier|no stop|no deco)\b/;
 
 const o2Of = (mix) => (mix === 'O2' ? 100 : mix === 'Air' ? 21 : parseInt(mix.replace(/^(EAN|TX)/, ''), 10));
 
@@ -52,13 +61,22 @@ function gasFrom(m, offset = 1) {
 /**
  * @param {string} text phrase dictée
  * @param {object} state état courant (pour savoir quel gaz est au fond)
- * @returns {{ calls: Array<{name, args}>, normalized: string }}
+ * @returns {{ calls: Array<{name, args}>, normalized: string, rejected?: string }}
+ *   rejected : morceau de phrase non compris. Dans ce cas calls est vide : une phrase comprise à moitié
+ *   n'est jamais appliquée, sinon le plan affiché ne serait pas celui que le plongeur croit avoir dicté.
  */
 export function parseCommand(text, state = null) {
   let s = normalize(text);
   const calls = [];
+  const reject = (part) => ({ calls: [], normalized: normalize(text).trim(), rejected: part.replace(/\s+/g, ' ').trim() });
   const blank = (m) => { s = s.replace(m, ' '.repeat(m.length)); };
   const each = (re, fn) => { for (const m of [...s.matchAll(re)]) { fn(m); blank(m[0]); } };
+
+  // 0. Réglages qui contiennent des mètres ou des minutes sans parler de la profondeur ni du temps fond
+  each(/\b(?:derniers? paliers?|last stop)\s(?:(?:a|de|en|at|to|sur|est|is)\s)*(\d{1,3})\s?(?:metres?|meters?|m)?\b/g,
+    (m) => calls.push({ name: 'set_last_stop', args: { depth: +m[1] } }));
+  each(/\b(?:intervalle(?: de)?(?: la)? surface|intervalle|surface interval)\s(?:(?:a|de|of|to|est|is)\s)*(\d{1,4})\s?(?:minutes?|mins?|mn)\b/g,
+    (m) => calls.push({ name: 'set_surface_interval', args: { minutes: +m[1] } }));
 
   // 1. Retrait d'un gaz
   each(new RegExp(String.raw`\b(?:enleve|retire|supprime|vire|jette|oublie|sans|pas de|pas d|remove|drop|without|no)\s(?:le\s|la\s|l\s|de\s|d\s|the\s)?${GAS}`, 'g'),
@@ -78,7 +96,7 @@ export function parseCommand(text, state = null) {
     (m) => calls.push({ name: 'set_dive', args: { add_depth: (/moins|shallower/.test(m[1]) ? -1 : 1) * +m[2] } }));
 
   // 2b. Limite de runtime du DP : « runtime max 45 », « retour bateau à 45 minutes », « le DP veut qu'on sorte à 45 minutes »
-  each(/\b(?:runtime (?:max(?:imum|i)?|maximal|limite)|runtime|retour (?:au |sur le |bateau)?(?:bateau )?|sortie (?:de l eau )?|sortir (?:de l eau )?|remonter|back on the boat|back at the boat|max runtime)(?:[a-z ]{0,20}?)\s(?:a|en|au bout de|at|in|de)?\s?(\d{1,3})\s?(?:minutes?|min|mn)?\b/g,
+  each(/\b(?:runtime (?:max(?:imum|i)?|maximal|limite)|runtime|retour (?:au |sur le |bateau)?(?:bateau )?|sortie (?:de l eau )?|sortir (?:de l eau )?|(?:on |je |qu on )(?:sorte?|soit sorti) (?:de l eau )?|remonter|back on the boat|back at the boat|max runtime)(?:[a-z ]{0,20}?)\s(?:a|en|au bout de|at|in|de)?\s?(\d{1,3})\b(?!\s?(?:metres?|meters?|m)\b)\s?(?:minutes?|min|mn)?\b/g,
     (m) => calls.push({ name: 'set_runtime_limit', args: { minutes: +m[1] } }));
   each(/\b(?:pas de|sans|enleve la|retire la|no|remove the) (?:limite de runtime|limite|runtime limit|limit)\b/g,
     () => calls.push({ name: 'set_runtime_limit', args: { minutes: 0 } }));
@@ -96,12 +114,18 @@ export function parseCommand(text, state = null) {
   each(/\b(?:gf|gradient factors?|g f)\s(\d{1,3})(?:\s?(?:\/|sur|over|\s)\s?(\d{1,3}))?\b/g,
     (m) => calls.push({ name: 'set_gf', args: { low: +m[1], high: +(m[2] ?? m[1]) } }));
 
+  let ambiguous = null;
   // 4. Blocs : "bloc fond bi 12", "bi 12", "bloc 15 litres 230 bars", "bloc ean50 7 litres"
   each(new RegExp(String.raw`\b(?:bloc|bouteille|cylinder|tank|stage)(?:\s(?:de\s|du\s|d\s)?(?:fond|bottom))?(?:\s(?:de\s|d\s|du\s)?${GAS})?(?:\s(?:en|de|of))?(?:\s(bi|twin|double|2\s?x)\s?(\d{1,2})|\s(\d{1,2})\s?(?:l|litres?|liters?)?)?(?:\s(?:a|at|gonfle a)?\s?(\d{2,3})\s?(?:b|bars?))?\b`, 'g'),
     (m) => {
       const gas = gasFrom(m) || 'bottom';
       const volume = m[7] ? 2 * +m[7] : m[8] ? +m[8] : undefined;
       const pressure = m[9] ? +m[9] : undefined;
+      // « un stage de 50 » : gaz ou litres ? Un stage n'est jamais le bloc fond, et « 50 » sans unité est ambigu.
+      if (gas === 'bottom' && (/\bstage\b/.test(m[0]) || (m[8] && +m[8] > 20 && !/\d\s?(?:l|litres?|liters?)\b/.test(m[0])))) {
+        ambiguous = ambiguous || m[0];
+        return;
+      }
       if (volume !== undefined || pressure !== undefined) calls.push({ name: 'set_cylinder', args: { gas, volume, pressure } });
     });
   each(/\b(?:bi|twin|2\s?x)\s?(\d{1,2})\b(?:\s(?:a|at|gonfle a)?\s?(\d{2,3})\s?(?:b|bars?)\b)?/g, (m) => calls.push({ name: 'set_cylinder', args: { gas: 'bottom', volume: 2 * +m[1], pressure: m[2] ? +m[2] : undefined } }));
@@ -136,6 +160,14 @@ export function parseCommand(text, state = null) {
       }
     });
 
+  // 5b. Garde-fous : des mètres ou des minutes dits à propos d'autre chose que la profondeur ou le temps fond
+  if (ambiguous) return reject(ambiguous);
+  const about = s.match(OTHER_TOPIC);
+  if (about) return reject(about[0]);
+  // Une question ne règle pas le plan : « combien de temps à 6 mètres ? » (sauf temps fond max, où la profondeur est une donnée)
+  const ask = s.match(/\b(?:combien|quel(?:le)?s?|pourquoi|comment|how|what|which|why)\b.*/);
+  if (ask && !MAX_TIME.test(s) && new RegExp(String.raw`\d\s?(?:${MET}|${MIN})\b`).test(ask[0])) return reject(ask[0]);
+
   // 6. Profondeur et temps absolus
   each(new RegExp(String.raw`\b(?:profondeur|depth|a|at)?\s?(\d{1,3})\s?${MET}\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { depth: +m[1] } }));
@@ -157,13 +189,21 @@ export function parseCommand(text, state = null) {
     }
   }
 
+  // 6c. Deux profondeurs ou deux temps différents : plongée à plusieurs niveaux, que le planificateur ne sait pas faire
+  for (const key of ['depth', 'bottom_time']) {
+    if (new Set(calls.filter((c) => c.name === 'set_dive' && c.args[key] !== undefined).map((c) => c.args[key])).size > 1) return reject(normalize(text));
+  }
+  // 6d. Un nombre resté inexpliqué : on n'applique rien plutôt qu'une partie de la phrase
+  const left = s.match(/(?:\b[a-z]+ )?\b(?:\d+|cent|cents|hundred)\b(?:\s?(?:pour|a|au|at|et|m|metres?|min|minutes?|l|litres?|b|bars?|%|\/|\d+)\b)*/);
+  if (left && calls.length) return reject(left[0]);
+
   // 7. Demande de lecture du plan
   if (/\b(lis|lire|lecture|donne|resume|read|plan|paliers|stops)\b/.test(s) && calls.length === 0) {
     calls.push({ name: 'get_plan', args: {} });
   }
 
   // Un bloc se règle après la création de son gaz ; un bloc « bottom » vise le gaz fond final.
-  const ORDER = { set_bottom_gas: 0, remove_gas: 1, add_deco_gas: 1, set_dive: 2, set_gf: 2, set_runtime_limit: 2, set_ppo2: -1, set_cylinder: 3, get_plan: 4 };
+  const ORDER = { set_bottom_gas: 0, remove_gas: 1, add_deco_gas: 1, set_dive: 2, set_gf: 2, set_runtime_limit: 2, set_ppo2: -1, set_last_stop: 2, set_surface_interval: 2, set_cylinder: 3, get_plan: 4 };
   const bottomMix = calls.find((c) => c.name === 'set_bottom_gas')?.args.mix;
   for (const c of calls) if (c.name === 'set_cylinder' && c.pending && bottomMix && c.args.gas === bottomMix) c.args.gas = 'bottom';
   const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (ORDER[x.c.name] - ORDER[y.c.name]) || (x.i - y.i)).map((x) => x.c);

@@ -51,6 +51,7 @@ Actions :
 - set_bottom_gas {mix} : gaz respiré au fond.
 - add_deco_gas {mix, switch_depth} : gaz de déco (riche en oxygène, 40 % ou plus) ; switch_depth seulement s'il est dit.
 - remove_gas {mix}
+- set_last_stop {depth} : dernier palier, 3 ou 6 ; set_surface_interval {minutes} : intervalle de surface.
 - set_cylinder {gas, volume, pressure} : gas = mélange ou "bottom" ; "bi 12" = 24 litres.
 - get_plan {} : le plongeur veut entendre le plan.
 Mélanges : "Air", "EAN32" (nitrox 32, "du 32"), "O2" (oxygène, oxy), "TX18/45" (trimix). "une vingtaine" = 20, "une demi-heure" = 30.
@@ -145,6 +146,7 @@ calls = modifications du plan :
 - set_bottom_gas {mix} ; add_deco_gas {mix, switch_depth} ; remove_gas {mix}
 - set_cylinder {gas, volume, pressure} ("bottom" = bloc fond ; bi 12 = 24)
 - set_runtime_limit {minutes} : heure de sortie imposée par le DP (retour bateau), 0 = aucune
+- set_last_stop {depth} : dernier palier, 3 ou 6 ; set_surface_interval {minutes} : intervalle de surface
 - set_ppo2 {bottom, deco} : ppO2 maximale en bar (fond souvent 1.2 à 1.4, déco souvent 1.6)
 
 facts = informations à annoncer :

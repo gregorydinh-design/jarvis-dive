@@ -3,7 +3,7 @@ import { OPTIMAL_LIMITS } from '../engine/optimal.js';
 
 // Arrondi dans le sens du dépassement : 49,6 bar pour 50 s'affiche « 49 », jamais « 50 sous 50 ».
 function reason(l, t) {
-  if (l.params) return t('w_' + l.code, l.params);
+  if (l.params) return t('w_' + (l.key || l.code), l.params);
   if (l.code === 'LOST_GAS' && !l.gas) return t('o_LOST_GAS_noplan', l);
   if (l.code === 'MIN_GAS') return t('o_MIN_GAS', { ...l, value: Math.max(0, Math.floor(l.value)), limit: Math.ceil(l.limit) });
   return t('o_' + l.code, { ...l, value: Math.ceil(l.value) });
