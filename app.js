@@ -5,7 +5,7 @@ import { createEnvironment } from './engine/zhl16c.js';
 import { contingencyPlans, withPreviousDive } from './engine/scenarios.js';
 import { optimalBottomTime, OPTIMAL_LIMITS } from './engine/optimal.js';
 import { detectLang, saveLang, makeT } from './i18n.js';
-import { applyToolCalls, DEFAULT_CYLINDERS } from './assistant/commands.js';
+import { applyToolCalls, DEFAULT_CYLINDERS, DEFAULT_GASES } from './assistant/commands.js';
 import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
@@ -21,7 +21,6 @@ const NUM_FIELDS = ['depth', 'bottomTime', 'gfLow', 'gfHigh', 'descentRate', 'as
   'reservePressure', 'minGasDivers', 'minGasStressFactor', 'minGasProblemMin', 'surfaceInterval', 'runtimeLimit', 'decoLimit'];
 const CYL_BOTTOM = { vol: DEFAULT_CYLINDERS.bottom.volume, bar: DEFAULT_CYLINDERS.bottom.startPressure };
 const CYL_DECO = { vol: DEFAULT_CYLINDERS.deco.volume, bar: DEFAULT_CYLINDERS.deco.startPressure };
-const DEFAULT_GASES = [{ mix: 'Air', depth: '', ...CYL_BOTTOM }];
 
 let lang = detectLang();
 let t = makeT(lang);
@@ -230,7 +229,8 @@ function restore() {
   let data = null;
   try { data = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { data = null; }
   if (data && data.fields) for (const f of NUM_FIELDS) if (data.fields[f] != null && $(f)) $(f).value = data.fields[f];
-  (data && data.gases && data.gases.length ? data.gases : DEFAULT_GASES).forEach(addGasRow);
+  (data && data.gases && data.gases.length ? data.gases
+    : DEFAULT_GASES.map((g) => ({ mix: g.mix, depth: g.switchDepth ?? '', vol: g.volume, bar: g.startPressure }))).forEach(addGasRow);
   previousDive = (data && data.previousDive) || null;
 }
 

@@ -33,13 +33,13 @@ PWA de planification de plongée technique, hors ligne, pour iPhone.
 
 | Réglage | Défaut |
 |---|---|
-| Profil par défaut | Air (EAN21), 40 m, 20 min, GF 85/85 |
+| Profil par défaut | Air (EAN21) en 15 L, EAN50 à 21 m en 11 L, 200 bar, 40 m, 19 min, GF 85/85 |
 | Temps fond | inclut la descente |
 | Descente / remontée | 18 / 9 m/min |
 | Paliers | pas de 3 m, dernier palier 3 m (option 6 m), durées entières |
 | GF | GF bas ancré au premier palier (Baker), interpolé jusqu'à GF haut en surface |
 | Switch de gaz | 1 min minimum au palier de changement |
-| Blocs | fond 15 L, déco 7 L, 200 bar ; gaz parfait (pas de correction de compressibilité) |
+| Blocs | fond 15 L, gaz de déco ajouté 7 L, 200 bar ; gaz parfait (pas de correction de compressibilité) |
 | Eau | mer, densité 1.03 ; pression surface 1.01325 bar |
 | Vapeur d'eau | 0.0627 bar (Bühlmann) |
 | ppO2 | 1.4 fond, 1.6 déco, réglables séparément ; la ppO2 déco fixe le switch proposé ; tolérance d'arrondi 0.03 (O2 à 6 m = 1.62 bar en eau de mer) |

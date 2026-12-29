@@ -278,3 +278,9 @@ export function applyToolCalls(state, calls, envOptions = {}) {
 }
 
 export const DEFAULT_CYLINDERS = { bottom: CYL_BOTTOM, deco: CYL_DECO };
+
+/** Gaz affichés au premier lancement (configuration habituelle de Gregory). */
+export const DEFAULT_GASES = [
+  { mix: 'Air', switchDepth: null, ...CYL_BOTTOM },
+  { mix: 'EAN50', switchDepth: 21, volume: 11, startPressure: 200 },
+];
