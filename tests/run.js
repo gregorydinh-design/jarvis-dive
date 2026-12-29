@@ -659,5 +659,20 @@ console.log('\n23. Dictée coupée par une pause (iPhone, 29/12/2026)');
   check('Modules de dictée en cache hors ligne', ['safari-voice', 'end-word', 'voice'].every((f) => swTxt.includes(`'assistant/${f}.js'`)));
 }
 
+console.log('\n24. Une phrase qui ne règle pas la plongée ne change rien');
+{
+  const st = { depth: 40, bottomTime: 20, gfLow: 85, gfHigh: 85, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
+  const desc = (x) => `${x.depth} ${x.bottomTime} ${x.gases.map((g) => `${g.mix}@${g.switchDepth ?? '-'}`).join(' ')}`;
+  const lines = readFileSync(new URL('./phrases-refus.txt', import.meta.url), 'utf8').split(/\r?\n/).filter((l) => /^[+-]\|/.test(l)).map((l) => l.split('|'));
+  const got = (q) => { const u = understand(q, st); return u.calls.length ? desc(applyToolCalls(st, u.calls).state) : 'rien'; };
+  const miss = (k) => lines.filter((l) => l[0] === k && got(l[1]) !== (k === '+' ? l[2] : 'rien')).map((l) => `« ${l[1]} » → ${got(l[1])}`);
+  const count = (k) => lines.filter((l) => l[0] === k).length;
+  check('Hors sujet, négation, avis, passé, délai : rien n\'est appliqué', count('-') > 80 && miss('-').length === 0, miss('-').join(' ; ') || `${count('-')} phrases`);
+  check('Vraies demandes : bon réglage', count('+') > 50 && miss('+').length === 0, miss('+').join(' ; ') || `${count('+')} phrases`);
+  const st2 = { ...st, gases: [...st.gases, { mix: 'O2', switchDepth: 6, volume: 7, startPressure: 200 }] };
+  check('« Enlèves l\'oxygène », « retirer l\'oxygène » le retirent', ['Enlèves l\'oxygène', 'retirer l\'oxygène'].every((q) => applyToolCalls(st2, understand(q, st2).calls).state.gases.length === 1));
+  check('Question qui cite un gaz : réponse, sans ajouter le gaz', (() => { const u = understand('et la toxicité de l\'oxygène ?', st); return !u.calls.length && u.facts.some((f) => f.id === 'oxygen'); })());
+}
+
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
 process.exit(failed ? 1 : 0);

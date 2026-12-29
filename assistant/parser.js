@@ -41,6 +41,7 @@ export function normalize(text) {
   s = s.replace(/\b(?:un )?quart d heure\b/g, '15 minutes').replace(/\b(\d+|trois) 15 minutes\b/g, '45 minutes');
   s = s.replace(/\ban hour\b/g, '1 hour');
   s = wordsToNumbers(s);
+  s = s.replace(/\ba l aire\b/g, 'a l air'); // homophone
   // Heures : « une heure », « 1h30 », « une heure et demie » → minutes
   s = s.replace(/\b(\d{1,2})\s?(?:h|heures?|hours?)(?:\s?(?:(et demie?|and a half)|(et quart)|(\d{1,2})(?!\s?(?:m|metres?|meters?)\b)(?:\s?(?:minutes?|mins?|mn))?))?\b/g,
     (_, h, half, quarter, m) => `${60 * +h + (half ? 30 : quarter ? 15 : +(m || 0))} minutes`);
@@ -63,9 +64,34 @@ const OTHER_TOPIC = new RegExp(String.raw`\b${TOPIC}\b[^0-9]{0,30}\d+(?:\s?(?:${
 const BEFORE_NUMBER = new Set(('a au de du des d en et est sur vers pour pendant dans avec le la les l un une je on fais fait faire pars part partir '
   + 'm metre metres meters mn min minute minutes met mets mettre moi me prepare optimal ideal best passe passer plonge plongee plonger descend descends descendre reste rester max maxi fond profondeur temps duree soit environ '
   + 'epave tombant roche recif site wreck reef do jusqu maintenant alors finalement plutot prevois planifie calcule simule jarvis non oui ok '
+  + 'maximum maximale duree '
   + 'at to for the of dive diving depth time bottom go set make plan is about with and then stay down').split(' '));
 
+// Une phrase ne règle le plan que si TOUS ses mots sont compris. « Le parking est à 200 mètres », « ne descends pas à
+// 40 mètres », « la dernière fois, 45 mètres » contiennent un nombre valable, mais un mot qui en change le sens.
+// Refuser une phrase correcte fait répéter ; accepter une phrase mal comprise fausse la plongée.
+const KNOWN_WORDS = new Set([...BEFORE_NUMBER, ...(`
+  j se met dp veut veulent respire respirer respirons bascule basculer fonds ben voila
+  restera resterons resterai fera ferons ferai ira irons irai descendra descendrons descendrai plongera plongerons plongerai
+  ce cette ca c qu que s si y ici mon ma mes notre nos nous vous tu te toi il faut soit sera serait puis ensuite bon bien d accord donc
+  bonjour salut merci stp svp plait hey euh hum allez allons vas y va aller veux voudrais voudrait aimerais souhaite peux pourrais peut faudrait
+  prends prendre prend prenons utilise utiliser choisis choisir garde garder ajoute ajouter ajoutes rajoute rajouter rajoutes regle regler change changer
+  prepare preparer prevoir prevu planifier calculer simuler donne faisons partons plongeons restons descendons descente
+  gaz gas melange deco decompression air oxygene nitrox trimix bloc blocs bouteille stage palier paliers switch
+  profonde profondeur prof maximum maximale total totale duree autour peu pres vers jusque sous eau mer
+  combien quel quelle quels quelles puis optimal peut on rester sans no stop
+  this that it we i you me my our let s lets do want would like need please ok hi hello take use using set add change dive for around about
+  gas mix deco air oxygen bottom long how can an a max maximum minimum total of on in
+`).trim().split(/\s+/)]);
+
 const MAX_TIME = /\b(?:temps (?:fond )?(?:max(?:imum|i)?|optimal)|combien de temps (?:je peux|on peut|peut on|puis je)|rester combien|max(?:imum)? bottom time|how long can (?:i|we)|sans palier|no stop|no deco)\b/;
+
+// Verbes d'ajustement, avec leurs terminaisons dictées (« enlèves », « rajouter »)
+const REMOVE = String.raw`(?:(?:enleve|retire|supprime|vire|jette|oublie)(?:s|r|z)?)`;
+const LESS = String.raw`(?:(?:enleve|retire|supprime|diminue|baisse|ecourte|coupe)(?:s|r|z)?|redui(?:s|t|re|sez)|raccourci(?:s|r|t|ssez)?)`;
+const MORE = String.raw`(?:(?:r?ajoute|augmente|prolonge|r?allonge)(?:s|r|z)?)`;
+const LESS_WORD = new RegExp(`^(?:${LESS}|moins|minus|remove|reduce)`);
+const PLAN_NOUNS = String.raw`(?:(?:le|la|l|mon|ma|notre|temps|duree|fond|plongee|profondeur|de|au|du)\s)*`;
 
 const o2Of = (mix) => (mix === 'O2' ? 100 : mix === 'Air' ? 21 : parseInt(mix.replace(/^(EAN|TX)/, ''), 10));
 
@@ -97,26 +123,32 @@ export function parseCommand(text, state = null) {
   each(/\b(?:intervalle(?: de)?(?: la)? surface|intervalle|surface interval)\s(?:(?:a|de|of|to|est|is)\s)*(\d{1,4})\s?(?:minutes?|mins?|mn)\b/g,
     (m) => calls.push({ name: 'set_surface_interval', args: { minutes: +m[1] } }));
 
+  // Reste : mots des formules à trous (« retour … à 45 minutes »), contrôlés avec le reste de la phrase
+  const inside = [];
+
   // 1. Retrait d'un gaz
-  each(new RegExp(String.raw`\b(?:enleve|retire|supprime|vire|jette|oublie|sans|pas de|pas d|remove|drop|without|no)\s(?:le\s|la\s|l\s|de\s|d\s|the\s)?${GAS}`, 'g'),
+  each(new RegExp(String.raw`\b(?:${REMOVE}|sans|pas de|pas d|remove|drop|without|no)\s(?:le\s|la\s|l\s|de\s|d\s|the\s)*${GAS}`, 'g'),
     (m) => calls.push({ name: 'remove_gas', args: { mix: gasFrom(m) } }));
 
   // 2. Ajustements relatifs de temps et de profondeur
-  const sign = (w) => (/^(enleve|retire|moins|minus|remove|take|reduis|reduce)/.test(w) ? -1 : 1);
-  each(new RegExp(String.raw`\b(ajoute|rajoute|plus|add|enleve|retire|moins|minus|remove|reduis|reduce)\s(?:de\s)?(\d{1,3})\s?${MIN}\b`, 'g'),
+  const sign = (w) => (LESS_WORD.test(w) ? -1 : 1);
+  each(new RegExp(String.raw`\b(${MORE}|plus|add|${LESS}|moins|minus|remove|reduce)\s(?:${PLAN_NOUNS}de\s)?(\d{1,3})\s?${MIN}\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { add_time: sign(m[1]) * +m[2] } }));
   each(new RegExp(String.raw`\b(\d{1,3})\s?${MIN}\s(de plus|more|de moins|less)\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { add_time: (/moins|less/.test(m[2]) ? -1 : 1) * +m[1] } }));
-  each(new RegExp(String.raw`\b(ajoute|rajoute|add|enleve|retire|remove)\s(\d{1,3})\s?${MET}\b`, 'g'),
+  each(new RegExp(String.raw`\b(${MORE}|add|${LESS}|remove|reduce)\s(?:${PLAN_NOUNS}de\s)?(\d{1,3})\s?${MET}\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { add_depth: sign(m[1]) * +m[2] } }));
   each(new RegExp(String.raw`\b(\d{1,3})\s?${MET}\s(de plus|plus profond|deeper|more|de moins|moins profond|shallower|less)\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { add_depth: (/moins|shallower|less/.test(m[2]) ? -1 : 1) * +m[1] } }));
   each(/\b(plus profond|deeper|moins profond|shallower) de (\d{1,3})\s?(?:metres?|meters?|m)?\b/g,
     (m) => calls.push({ name: 'set_dive', args: { add_depth: (/moins|shallower/.test(m[1]) ? -1 : 1) * +m[2] } }));
 
+  // « réduis le temps de fond à 15 minutes » : le verbe annonce une valeur, pas un écart
+  each(new RegExp(String.raw`\b(?:${MORE}|${LESS})\s${PLAN_NOUNS}(?=(?:a|jusqu a)\s\d)`, 'g'), () => {});
+
   // 2b. Limite de runtime du DP : « runtime max 45 », « retour bateau à 45 minutes », « le DP veut qu'on sorte à 45 minutes »
-  each(/\b(?:runtime (?:max(?:imum|i)?|maximal|limite)|runtime|retour (?:au |sur le |bateau)?(?:bateau )?|sortie (?:de l eau )?|sortir (?:de l eau )?|(?:on |je |qu on )(?:sorte?|soit sorti) (?:de l eau )?|remonter|back on the boat|back at the boat|max runtime)(?:[a-z ]{0,20}?)\s(?:a|en|au bout de|at|in|de)?\s?(\d{1,3})\b(?!\s?(?:metres?|meters?|m)\b)\s?(?:minutes?|min|mn)?\b/g,
-    (m) => calls.push({ name: 'set_runtime_limit', args: { minutes: +m[1] } }));
+  each(/\b(?:runtime (?:max(?:imum|i)?|maximal|limite)|runtime|retour (?:au |sur le |bateau)?(?:bateau )?|sortie (?:de l eau )?|sortir (?:de l eau )?|(?:on |je |qu on )(?:sorte?|soit sorti) (?:de l eau )?|remonter|back on the boat|back at the boat|max runtime)([a-z ]{0,20}?)\s(?:a|en|au bout de|at|in|de)?\s?(\d{1,3})\b(?!\s?(?:metres?|meters?|m)\b)\s?(?:minutes?|min|mn)?\b/g,
+    (m) => { inside.push(m[1]); calls.push({ name: 'set_runtime_limit', args: { minutes: +m[2] } }); });
   each(/\b(?:pas de|sans|enleve la|retire la|no|remove the) (?:limite de runtime|limite|runtime limit|limit)\b/g,
     () => calls.push({ name: 'set_runtime_limit', args: { minutes: 0 } }));
 
@@ -161,7 +193,13 @@ export function parseCommand(text, state = null) {
   // 5. Gaz, avec profondeur de switch optionnelle : "ean47 a 12", "oxygene a 6 m", "o2 @ 6"
   const bottomName = state && state.gases && state.gases[0] ? String(state.gases[0].mix).toUpperCase() : null;
   let bottomSet = false;
-  each(new RegExp(String.raw`\b(au fond\s|fond\s|bottom\s|deco\s)?${GAS}(?:\s(?:a|au|at|@|switch a|switch at|des|from)\s?(\d{1,3})\s?(?:${MET})?)?\b`, 'g'),
+  // « nitrox 28 au fond, nitrox 70 à 12 mètres » : « au fond » se rapporte au gaz qui précède
+  each(new RegExp(String.raw`\b${GAS}\s(?:(?:au|pour le|en gaz) fond|(?:for|at) the bottom)\b`, 'g'), (m) => {
+    if (bottomSet) ambiguous = ambiguous || m[0];
+    calls.push({ name: 'set_bottom_gas', args: { mix: gasFrom(m) } });
+    bottomSet = true;
+  });
+  each(new RegExp(String.raw`\b(au fond\s|fond\s|bottom\s|deco\s)?${GAS}(?:\s(?:a partir de|des|a|au|at|@|switch a|switch at|from)\s?(\d{1,3})\s?(?:${MET})?)?\b`, 'g'),
     (m) => {
       const role = (m[1] || '').trim();
       const mix = gasFrom(m, 2);
@@ -187,11 +225,19 @@ export function parseCommand(text, state = null) {
   const ask = s.match(/\b(?:combien|quel(?:le)?s?|pourquoi|comment|how|what|which|why)\b.*/);
   if (ask && !MAX_TIME.test(s) && new RegExp(String.raw`\d\s?(?:${MET}|${MIN})\b`).test(ask[0])) return reject(ask[0]);
 
+  // Une taille ou un trajet, pas la plongée : « l'épave fait 60 mètres », « 90 mètres de long », « le site est à 30 minutes »
+  const PLACE = '(?:epave|site|tombant|recif|roche|grotte|wreck|reef)';
+  const elsewhere = s.match(new RegExp(String.raw`\b${PLACE} (?:fait|is) \d{1,3}\s?${MET}\b|\b${PLACE} (?:est|is) (?:a|at)?\s?\d{1,3}\s?${MIN}\b|\b\d{1,3}\s?${MET} (?:de )?(?:long|haut|large)\w*|\bsans (?!paliers?\b)[a-z ]*\d{1,3}\s?(?:${MET}|${MIN})\b`));
+  if (elsewhere) return reject(elsewhere[0]);
+  // « on part dans 20 minutes » est un délai ; « descends de 5 mètres » ne dit pas si c'est un écart ; « on a fait 35 mètres » est passé
+  const unclear = s.match(new RegExp(String.raw`\b(?:dans|in) \d{1,3}\s?${MIN}\b|\b(?:descend\w*|go down|go deeper)(?: encore)? (?:de|by) \d{1,3}\s?${MET}\b|\b(?:on|il|elle) a (?:fait|plonge)\b|\bil (?:fait|reste|y a)\b|\bque \d{1,3}\b`));
+  if (unclear) return reject(unclear[0]);
+
   // 6. Profondeur et temps absolus
   let unknownBefore = null;
   const checkBefore = (m) => {
     const before = s.slice(0, m.index).match(/([^\s-]+)\s?$/);
-    if (before && !BEFORE_NUMBER.has(before[1])) unknownBefore ||= `${before[1]} ${m[0].trim()}`;
+    if (before && !KNOWN_WORDS.has(before[1])) unknownBefore ||= `${before[1]} ${m[0].trim()}`;
   };
   each(new RegExp(String.raw`\b(?:profondeur|depth|a|at)?\s?(\d{1,3})\s?${MET}\b`, 'g'),
     (m) => { checkBefore(m); calls.push({ name: 'set_dive', args: { depth: +m[1] } }); });
@@ -221,6 +267,22 @@ export function parseCommand(text, state = null) {
   // 6d. Un nombre resté inexpliqué : on n'applique rien plutôt qu'une partie de la phrase
   const left = s.match(/(?:\b[a-z]+ )?\b(?:\d+|cent|cents|hundred)\b(?:\s?(?:pour|a|au|at|et|m|metres?|min|minutes?|l|litres?|b|bars?|%|\/|\d+)\b)*/);
   if (left && calls.length) return reject(left[0]);
+
+  // 6e. Un mot inconnu, une négation ou une correction en cours de phrase (« nitrox 28, pardon, nitrox 30 »)
+  if (calls.length) {
+    const words = `${s} ${inside.join(' ')}`.split(/[^a-z]+/).filter(Boolean);
+    const unknown = words.find((w) => !KNOWN_WORDS.has(w));
+    if (unknown) return reject(unknown);
+    // « on peut descendre à 40 mètres ? », « faut-il de l'oxygène » demandent un avis ; « tu peux mettre 40 mètres ? » est un ordre poli
+    const plain = normalize(text);
+    const asks = /\b(?:on peut|je peux|puis[ -]je|est[ -]ce qu\w*|can (?:i|we)|should (?:i|we))\b|-(?:il|elle|on|je|ils)\b/.test(plain) || /\?\s*$/.test(text);
+    if (asks && !/\b(?:tu|vous|you)\b/.test(plain) && !MAX_TIME.test(plain)) return reject(plain);
+    const restart = normalize(text).trim().match(/\S+ non \S+/);
+    if (restart) return reject(restart[0]);
+    // Deux gaz fond possibles dans la même phrase : on ne devine pas lequel est le bon
+    const weak = calls.filter((c) => c.name === 'add_deco_gas' && c.args.switch_depth === undefined && !c.explicitDeco && o2Of(c.args.mix) < 40);
+    if (weak.length && calls.some((c) => c.name === 'set_bottom_gas')) return reject(normalize(text));
+  }
 
   // 7. Demande de lecture du plan
   if (/\b(lis|lire|lecture|donne|resume|read|plan|paliers|stops)\b/.test(s) && calls.length === 0) {
