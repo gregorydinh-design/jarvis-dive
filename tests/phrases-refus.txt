@@ -1,0 +1,155 @@
+# Phrases écrites pour les tests, distinctes du banc de comparaison des modèles.
+# « + » : doit donner cet état à partir de 40 m, 20 min, air. « - » : ne doit rien changer (un refus est correct).
++|on descend à 38 mètres pour 22 minutes au nitrox 28|38 22 EAN28@-
++|je pars à 42 mètres, 18 minutes à l'air|42 18 Air@-
++|plonge à 35 mètres et reste 30 minutes|35 30 Air@-
++|diminue le temps de fond de 4 minutes|40 16 Air@-
++|prolonge le fond de 6 minutes|40 26 Air@-
++|enlever 3 minutes|40 17 Air@-
++|tu peux me mettre 25 minutes de fond s'il te plaît|40 25 Air@-
++|j'aimerais faire 33 mètres pendant 40 minutes|33 40 Air@-
++|finalement on fait 28 mètres|28 20 Air@-
++|gaz fond nitrox 30, déco nitrox 50 à 21 mètres|40 20 EAN30@- EAN50@21
++|ajoute de l'oxygène à 6 mètres|40 20 Air@- O2@6
++|du nitrox 50 à partir de 21 mètres|40 20 Air@- EAN50@21
++|profondeur maximum 45 mètres, durée 15 minutes|45 15 Air@-
++|la plongée fait 30 mètres et 35 minutes|30 35 Air@-
++|augmente la profondeur de 5 mètres|45 20 Air@-
++|non, 25 minutes|40 25 Air@-
+-|la voiture est garée à 300 mètres|
+-|le port est à 25 minutes|
+-|on part dans 20 minutes|
+-|je mange dans 30 minutes|
+-|ne descends pas à 50 mètres|
+-|surtout pas 50 mètres|
+-|il y avait 12 mètres de visibilité|
+-|le bloc fait 60 centimètres et pèse 15 minutes|
+-|réveille-moi dans 45 minutes|
+-|la mer est à 14 degrés à 20 mètres|
+-|mon ordinateur a sonné à 18 mètres|
+-|il faut nager 100 mètres|
+-|l'oxygène est vide|
+-|j'ai mal réglé l'oxygène|
+-|mon binôme est au nitrox 32|
+-|nitrox 28 pardon nitrox 30|
+-|descends de 5 mètres|
+-|le nitrox 50 est à la maison|
+-|la dernière fois on a fait 35 mètres|
+-|pas plus de 40 mètres|
++|on va faire l'épave, 36 mètres et 28 minutes|36 28 Air@-
++|je voudrais descendre à 48 mètres avec du trimix 21/35|48 20 TX21/35@-
++|nitrox 36 au fond pour 28 mètres|28 20 EAN36@-
++|on restera 32 minutes à 24 mètres|24 32 Air@-
++|réduis la durée à 15 minutes|40 15 Air@-
++|coupe 5 minutes|40 15 Air@-
++|rallonge le temps de 7 minutes|40 27 Air@-
++|passe la profondeur à 44 mètres|44 20 Air@-
++|avec un bloc de 15 litres à 220 bars, 30 mètres|30 20 Air@-
++|déco à l'oxygène à 6 mètres|40 20 Air@- O2@6
++|prends l'oxygène à partir de 6 mètres|40 20 Air@- O2@6
++|bonjour jarvis, plongée à l'air, 20 mètres, 45 minutes, merci|20 45 Air@-
++|diminue la profondeur de 10 mètres|30 20 Air@-
++|je change pour du nitrox 32|40 20 EAN32@-
++|gradient factor 40 80 et 35 mètres|35 20 Air@-
+-|le restaurant ferme dans 40 minutes|
+-|l'ancre est mouillée à 22 mètres|
+-|je ne resterai pas 30 minutes|
+-|évite les 50 mètres|
+-|il me reste 80 bars et 10 minutes|
+-|mon fils a plongé à 12 mètres|
+-|on a plongé à 41 mètres hier|
+-|la houle fait 2 mètres|
+-|le compresseur tourne depuis 30 minutes|
+-|le club est à 500 mètres d'ici|
+-|on était à 38 mètres ce matin|
+-|personne ne prend le nitrox 50|
+-|qui a pris l'oxygène|
+-|je n'aime pas le nitrox 40|
+-|l'eau est claire jusqu'à 15 mètres|
+-|plutôt que 40 mètres|
+-|nitrox 32 enfin non 28|
+-|35 mètres, euh non, 32 mètres|
+-|attention au courant à 25 mètres|
+-|pose le parachute à 9 mètres|
+-|jamais plus de 60 mètres|
+-|chronomètre 3 minutes|
+-|la météo change dans 2 heures|
+-|le wreck fait 90 mètres de long|
+-|on peut descendre à 40 mètres ?|
+-|est-ce que 40 mètres c'est trop ?|
+-|sans descendre à 40 mètres|
+-|à 40 mètres il fait froid|
+-|l'épave fait 60 mètres|
+-|le site est à 30 minutes|
+-|je reste sur le bateau 20 minutes|
+-|je pars faire 10 minutes de sieste|
++|le wreck est à 42 mètres, on reste 20 minutes|42 20 Air@-
++|tu peux mettre 33 mètres ?|33 20 Air@-
++|baisse le fond de 3 minutes|40 17 Air@-
++|plongée de 50 minutes à 18 mètres au nitrox 34|18 50 EAN34@-
++|finalement 26 mètres et 40 minutes|26 40 Air@-
++|supprime 6 minutes|40 14 Air@-
++|je prends de l'air au fond et de l'oxygène à 6 mètres|40 20 Air@- O2@6
++|nitrox 28 au fond, nitrox 70 à partir de 12 mètres|40 20 EAN28@- EAN70@12
++|augmente le temps de 10 minutes|40 30 Air@-
++|on fait 25 minutes à 34 mètres, oxygène à 6|34 25 Air@- O2@6
++|let's dive to 35 meters for 25 minutes|35 25 Air@-
++|prévois 38 mètres et 24 minutes, gaz fond nitrox 27|38 24 EAN27@-
+-|la plage est à 150 mètres|
+-|on ne dépasse pas 30 mètres|
+-|le bus passe dans 12 minutes|
+-|ma femme fait 25 minutes de vélo|
+-|j'avais mis 30 minutes|
+-|il fait 20 mètres de profondeur ici non|
+-|le moniteur interdit les 40 mètres|
+-|40 mètres c'est trop profond|
+-|arrête à 5 minutes|
+-|le nitrox 32 coûte cher|
+-|l'oxygène c'est dangereux|
+-|faut-il de l'oxygène|
+-|pourquoi du nitrox 50|
+-|la corde mesure 40 mètres|
+-|appelle-moi à 18 heures|
+-|la marée monte de 3 mètres|
+-|est-ce qu'on fait 40 mètres ?|
+-|mon premier niveau c'était 20 mètres|
+-|si on fait 40 mètres|
+-|on verra pour les 30 minutes|
+-|le palier dure 5 minutes|
+-|on n'ira pas à 45 mètres|
+-|annule les 25 minutes|
+-|the car is 200 meters away|
+-|don't go to 40 meters|
+-|sur la carte il y a 60 mètres|
++|nitrox 30 pour le fond et nitrox 60 à 15 mètres|40 20 EAN30@- EAN60@15
++|au fond nitrox 28, nitrox 50 à 21 mètres|40 20 EAN28@- EAN50@21
++|mets l'air au fond, 31 mètres, 27 minutes|31 27 Air@-
++|raccourcir de 6 minutes|40 14 Air@-
++|peux-tu mettre 29 mètres ?|29 20 Air@-
++|on part sur 37 mètres et 23 minutes|37 23 Air@-
++|oxygène à 6 mètres et nitrox 50 à 21 mètres|40 20 Air@- EAN50@21 O2@6
++|je souhaite plonger à 43 mètres, 16 minutes, trimix 21 35|43 16 TX21/35@-
++|ajoute 2 minutes de fond|40 22 Air@-
++|temps fond 33 minutes, profondeur 29 mètres|29 33 Air@-
+-|doit-on prendre du nitrox 50|
+-|la bouée est à 6 mètres|
+-|on remonte dans 5 minutes|
+-|le nitrox 28 c'est mieux que le nitrox 32|
+-|j'attends depuis 20 minutes|
+-|il reste 15 minutes de batterie|
+-|la cale est à 80 mètres du parking|
+-|ne mets pas 40 mètres|
+-|oublie les 40 mètres|
+-|mes palmes font 1 mètre|
+-|hier on a tenu 25 minutes|
+-|le gilet coûte 300 euros et pèse 3 kilos|
+-|son record est de 90 mètres|
+-|plus que 5 minutes|
+-|dans 40 mètres tourne à gauche|
+-|le tombant commence à 25 mètres|
+-|vérifie l'oxygène|
+-|l'oxygène à 6 mètres c'est obligatoire|
+-|si je descends à 50 mètres|
+-|il faudrait analyser le nitrox 32|
+-|attends 10 minutes|
+-|environ 100 mètres de fil|

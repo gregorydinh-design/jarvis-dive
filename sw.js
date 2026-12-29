@@ -1,6 +1,6 @@
 // JARVIS DIVE — Service worker : tout le planificateur fonctionne hors ligne.
 // Incrémenter VERSION à chaque déploiement pour forcer la mise à jour du cache.
-const VERSION = 'jarvis-dive-v1.3.0';
+const VERSION = 'jarvis-dive-v1.5.0';
 const LIB_CACHE = 'jarvis-dive-libs'; // bibliothèques externes versionnées (WebLLM) : conservées entre les mises à jour
 const LIB_HOSTS = ['esm.run', 'cdn.jsdelivr.net'];
 const ASSETS = [
@@ -26,6 +26,11 @@ const ASSETS = [
   'assistant/llm.js',
   'assistant/conversation.js',
   'assistant/llm-engine.js',
+  'assistant/voice.js',
+  'assistant/safari-voice.js',
+  'assistant/end-word.js',
+  'assistant/voice-worker.js',
+  'assistant/voice-engine.js',
   'i18n.js',
   'img/bg-dark.webp',
   'img/bg-light.webp',
@@ -54,6 +59,8 @@ const NETWORK_TIMEOUT_MS = 3000;
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (event.request.method !== 'GET') return;
+  // Voix hors ligne (33 Mo) : téléchargée, vérifiée et gardée par assistant/voice.js dans son propre cache.
+  if (url.origin === self.location.origin && url.pathname.includes('/voice/')) return;
   // Bibliothèque WebLLM (URL versionnée, donc immuable) : copie locale d'abord, pour le hors ligne.
   if (LIB_HOSTS.includes(url.hostname)) {
     event.respondWith((async () => {

@@ -42,20 +42,27 @@ export function parseQuestion(text) {
   if (/\b(runtime|duree totale|total time|combien de temps)\b/.test(s) && !f.some((x) => x.id === 'max_bottom')) add('runtime');
   if (/\b(cns|otu|toxicite|toxicity)\b/.test(s)) add('oxygen');
   if (/\b(change|changer|switch|switches|bascule)\b/.test(s)) add('switches');
-  if (/\b(alerte|alertes|danger|probleme|risque|c est bon|ca passe|ok|safe|warning|warnings)\b/.test(s)) { add('alerts'); add('summary'); }
+  if (/\b(alerte|alertes|danger|probleme|risque|c est bon|ca passe|safe|warning|warnings)\b|\b(?:est|tout|plan|gaz|gas|is|it|all) ok\b/.test(s)) { add('alerts'); add('summary'); }
   if (/\b(ndl|sans palier|no stop|no deco|marge)\b/.test(s)) add('ndl');
   if (/\b(resume|lis|lire|recap|briefing|read|summary|donne moi le plan|le plan)\b/.test(s)) { add('summary'); add('stops'); }
   return f;
 }
+
+// Une phrase qui s'arrête sur l'un de ces mots attend une suite : la dictée a été coupée.
+const UNFINISHED = /(?:^| )(?:a|au|aux|de|du|des|et|pour|avec|un|une|le|la|les|puis|prepare(?:[ -]moi)?|(?:mets|fais|donne|calcule|planifie)[ -]moi|r?ajoute|nitrox|trimix|gradient(?: factors?)?|the|of|at|to|and|with|add)$/;
+export const isUnfinished = (text) => UNFINISHED.test(normalize(text).trim());
 
 /**
  * Compréhension complète sans LLM : commandes + questions.
  * « et si j'ajoute 5 minutes ? » est une question (scénario), pas une commande.
  */
 export function understand(text, state) {
+  if (isUnfinished(text)) return { calls: [], facts: [], rejected: normalize(text).trim(), unfinished: true };
   const facts = parseQuestion(text);
   const scenario = facts.some((x) => ['plus_time', 'plus_depth', 'lost_gas'].includes(x.id));
   const parsed = scenario ? { calls: [] } : parseCommand(text, state);
+  // « et côté toxicité de l'oxygène ? » : une question qui cite un gaz, sans aucun nombre à régler
+  if (parsed.rejected && facts.length && !/\d/.test(normalize(text).replace(/\bo2\b/g, ''))) return { calls: [], facts };
   if (parsed.rejected) return { calls: [], facts: [], rejected: parsed.rejected };
   const calls = parsed.calls.filter((c) => c.name !== 'get_plan');
   if (!facts.length && parseCommand(text, state).calls.some((c) => c.name === 'get_plan')) facts.push({ id: 'summary' }, { id: 'stops' });

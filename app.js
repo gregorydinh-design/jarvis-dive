@@ -10,7 +10,9 @@ import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
 import { optimalText } from './assistant/optimal-text.js';
+import { listenBrowser } from './assistant/safari-voice.js';
 import * as llm from './assistant/llm-engine.js';
+import * as voice from './assistant/voice.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = 'jarvis-dive:v3';
@@ -140,7 +142,7 @@ function applyLang() {
   document.querySelectorAll('[data-i18n-aria]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nAria)));
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder)));
   refreshVoiceButton();
-  if (typeof refreshTalkButton === 'function') { refreshTalkButton(); refreshLlmPanel(); }
+  if (typeof refreshTalkButton === 'function') { refreshTalkButton(); refreshVoicePanel(); refreshLlmPanel(); }
   applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
   document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
   refreshRoles();
@@ -612,12 +614,22 @@ function speak(text) {
 // Compréhension hybride (analyseur, puis LLM optionnel) → outils validés → moteur → réponse lue à voix haute.
 let convHistory = [];
 
+// Nombres surlignés dans ce qui a été entendu : c'est ce qu'il faut relire.
+const withNumbers = (text) => esc(text).replace(/&[^;]+;|\d+(?:[.,/]\d+)*/g, (m) => (m[0] === '&' ? m : `<b>${m}</b>`));
+
+/** Ajoute une ligne au terminal. cls : « me » (entendu), « jarvis » (réponse), « jarvis err » (à corriger). */
 function bubble(cls, text, meta = '') {
   const log = $('convLog');
-  log.querySelector('.conv-empty')?.remove();
-  log.insertAdjacentHTML('beforeend', `<div class="bubble ${cls}">${esc(text)}${meta ? `<small>${esc(meta)}</small>` : ''}</div>`);
-  while (log.children.length > 40) log.firstElementChild.remove();
+  log.querySelector('.term-hint')?.remove();
+  $('termLive').insertAdjacentHTML('beforebegin', `<p class="term-line ${cls}">${cls === 'me' ? withNumbers(text) : esc(text)}${meta ? `<small> [${esc(meta)}]</small>` : ''}</p>`);
+  while (log.children.length > 41) log.firstElementChild.remove();
   log.scrollTop = log.scrollHeight; // dernier échange visible, sans pousser la page
+}
+
+/** Transcription en direct, sur la dernière ligne du terminal. */
+function showLive(text) {
+  $('termLiveText').innerHTML = withNumbers(text);
+  $('convLog').scrollTop = $('convLog').scrollHeight;
 }
 
 async function converse(text, { voice = true } = {}) {
@@ -641,7 +653,8 @@ async function converse(text, { voice = true } = {}) {
       isError = true;
     }
   }
-  if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
+  if (u.unfinished) { parts.push(t('unfinished', { text: said })); isError = true; }
+  else if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
   if (u.note) parts.push(u.note);
   const facts = u.facts.length ? u.facts : (u.calls.length && !isError ? [{ id: 'summary' }] : []);
   if (facts.length) {
@@ -670,42 +683,73 @@ $('cmdVoice').addEventListener('click', () => {
   refreshVoiceButton();
 });
 
-// Bouton « Parler » : reconnaissance vocale de Safari si disponible, sinon micro du clavier.
+// Bouton « Parler » : voix hors ligne (TinyASR, français) si elle est installée, sinon reconnaissance de Safari,
+// sinon micro du clavier.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
+let rec = null; // { stop() } pendant une écoute
+let voiceInstalled = false;
+let voiceBusy = false; // installation en cours
+const useOfflineVoice = () => voiceInstalled && lang === 'fr';
+
 function refreshTalkButton() {
   const label = $('talkLabel');
-  if (!SR) { $('talk').disabled = true; label.textContent = t('talkUnavailable'); return; }
-  label.textContent = rec ? t('talkListening') : t('talkBtn');
+  const usable = useOfflineVoice() || !!SR;
+  $('talk').disabled = !usable;
+  label.textContent = !usable ? t('talkUnavailable') : rec ? t(rec.opening ? 'talkOpening' : 'talkListening') : t('talkBtn');
   $('talk').classList.toggle('on', !!rec);
+  $('termRec').hidden = !rec || !!rec.opening;
 }
-$('talk').addEventListener('click', () => {
-  if (!SR) return;
-  if (rec) { rec.stop(); return; }
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel(); // coupe JARVIS et débloque la voix (geste)
-  rec = new SR();
-  rec.lang = lang === 'fr' ? 'fr-FR' : 'en-US';
-  rec.interimResults = true;
-  let finalText = '';
-  rec.onresult = (ev) => {
-    let interim = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript;
-      else interim += ev.results[i][0].transcript;
+
+function refreshVoicePanel(info = null) {
+  const supported = voice.isSupported();
+  $('offlineVoice').hidden = lang !== 'fr';
+  $('voiceInstall').disabled = !supported || voiceBusy;
+  $('voiceInstall').textContent = t(voiceInstalled ? 'voiceRemove' : 'voiceInstall', { mb: voice.TOTAL_MB });
+  $('voiceInfo').textContent = info ?? t(!supported ? 'voiceUnsupported' : voiceInstalled ? 'voiceReady' : 'voiceNotInstalled');
+}
+$('voiceInstall').addEventListener('click', async () => {
+  if (rec || voiceBusy) return;
+  voiceBusy = true;
+  let info = null;
+  try {
+    if (voiceInstalled) await voice.uninstall();
+    else {
+      refreshVoicePanel(t('voiceProgress', { pct: 0 }));
+      const kept = await voice.install((p) => { $('voiceInfo').textContent = t('voiceProgress', { pct: Math.floor(p * 100) }); });
+      info = t(kept ? 'voiceReady' : 'voiceReadyNotKept');
     }
-    $('cmdInput').value = finalText || interim;
-  };
-  rec.onerror = (ev) => {
-    if (ev.error !== 'no-speech' && ev.error !== 'aborted') bubble('jarvis err', t('srError', { error: ev.error }));
-  };
-  rec.onend = () => {
-    const said = finalText || $('cmdInput').value;
-    $('cmdInput').value = '';
-    rec = null;
-    refreshTalkButton();
-    converse(said);
-  };
-  rec.start();
+  } catch (e) { info = t('voiceFailed', { error: e.message }); }
+  voiceBusy = false;
+  voiceInstalled = await voice.isInstalled();
+  refreshVoicePanel(info);
+  refreshTalkButton();
+});
+voice.isInstalled().then((ok) => { voiceInstalled = ok; refreshVoicePanel(); refreshTalkButton(); });
+
+function listenOffline() {
+  const done = () => { rec = null; showLive(''); refreshTalkButton(); };
+  rec = voice.listen({
+    onPartial: (text) => { if (rec) rec.opening = false; showLive(text); refreshTalkButton(); },
+    onEnd: (text) => { done(); if (text) converse(text); else bubble('jarvis err', t('voiceNothing')); },
+    onError: (e) => { done(); bubble('jarvis err', t('voiceError', { error: e.name === 'NotAllowedError' ? t('voiceDenied') : e.message })); },
+  });
+  rec.opening = true;
+}
+
+function listenSafari() {
+  const done = () => { rec = null; showLive(''); refreshTalkButton(); };
+  rec = listenBrowser(SR, lang === 'fr' ? 'fr-FR' : 'en-US', {
+    onPartial: showLive,
+    onEnd: (text) => { done(); if (text) converse(text); else bubble('jarvis err', t('srNothing')); },
+    onError: (error) => { done(); bubble('jarvis err', t('srError', { error })); },
+  });
+}
+
+$('talk').addEventListener('click', () => {
+  if (rec) { rec.stop(); return; }
+  if (!useOfflineVoice() && !SR) return;
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel(); // coupe JARVIS et débloque la voix (geste)
+  if (useOfflineVoice()) listenOffline(); else listenSafari();
   refreshTalkButton();
 });
 

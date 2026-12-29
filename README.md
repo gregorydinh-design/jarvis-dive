@@ -11,7 +11,7 @@ PWA de planification de plongée technique, hors ligne, pour iPhone.
 - **Plans de secours** : +5 min, +3 m, +3 m +5 min, et perte de chaque gaz de déco.
 - **Plongée successive** : la plongée en cours devient la n°1 ; tissus, CNS (demi-vie 90 min) et OTU sont reportés après l'intervalle de surface.
 - **Parler à JARVIS** : bouton 🎙 (reconnaissance vocale de Safari) ou micro du clavier. Commandes (« 40 mètres 25 minutes EAN27, EAN47 à 12, oxygène à 6 », « rajoute 5 minutes », « bloc fond bi 12 ») et questions (« mon gaz fond tient ? », « et si je perds l'oxy ? », « et avec 10 minutes de plus ? »). Réponses lues à voix haute, **chiffres toujours calculés par le moteur**. Lien `?cmd=` pour Raccourcis / Siri.
-- **Phrase ambiguë = rien ne change** : si un nombre reste inexpliqué (« 50 à 21 », « palier de sécurité 3 minutes »), JARVIS cite le passage et ne modifie pas le plan. Un nombre proposé par le LLM mais jamais prononcé est refusé.
+- **Phrase ambiguë = rien ne change** : si un nombre reste inexpliqué (« 50 à 21 », « palier de sécurité 3 minutes ») ou suit un mot inconnu (« raj 5 minutes »), JARVIS cite le passage et ne modifie pas le plan. Un nombre proposé par le LLM mais jamais prononcé est refusé.
 - **Plan irréalisable signalé** : litres manquants affichés à la place de « 0 bar », et alerte d'hypoxie si le gaz fond a une ppO2 inférieure à 0,18 bar en surface (aucun gaz de voyage n'est géré).
 - **LLM optionnel** (🧠) : petit Qwen dans Safari (WebGPU), utilisé seulement quand l'analyseur intégré ne comprend pas la phrase. Il choisit quoi faire et quoi annoncer, il n'écrit jamais de chiffre. Téléchargé une fois (0,9 à 1,6 Go), puis disponible hors ligne.
 - **Thèmes** : sombre « récif » (banc de requins-marteaux au loin, récif corallien) et clair « Saint-Malo » (eaux émeraude, laminaires, granit rose, épave, phoque et bars au loin) ; bouton ☀️/🌙, suit le réglage de l'iPhone tant qu'aucun choix n'est fait.
@@ -52,6 +52,10 @@ npm test
 ```
 
 Les tests couvrent la physique tissulaire (Schreiner vs intégration numérique, saturation, demi-périodes), les gaz (MOD, END), la toxicité O2, l'absence de violation de plafond sur chaque plan, et un cas de référence de Subsurface (`tests/testplan.cpp`, `testMetric` : TX15/45, 79 m, 30 min, GF 100/100, EAN36 + O2 → 109 min). Résultat JARVIS DIVE : 109.0 min.
+
+### Voix hors ligne (option)
+
+Le bouton « Installer la voix hors ligne » télécharge [TinyASR](https://github.com/dkaraush/tinyasr) (français, 33 Mo) une seule fois. La reconnaissance tourne ensuite sur l'appareil, sans réseau. Sans cette option, le bouton Parler utilise Safari. Détails et licences : `voice/README.md`.
 
 Cinq plans relevés à la main dans Subsurface 6.0.5873 servent aussi de référence (section 18 des tests). En GF 85/85, les quatre plans concordent à 1 min près par palier et sur le runtime. En GF 30/70, JARVIS est plus court d'environ 3 min : il interpole le GF selon la profondeur (Baker), alors que Subsurface trace une droite entre les pressions tolérées, ce qui est plus strict entre le premier palier et la surface.
 
