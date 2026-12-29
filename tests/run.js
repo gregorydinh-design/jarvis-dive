@@ -450,5 +450,46 @@ console.log('\n17. Vérificateur indépendant');
   check('Tous les modules du moteur sont en cache hors ligne', missing.length === 0, missing.join(', '));
 }
 
+console.log('\n18. Comparaison avec Subsurface 6.0.5873 (relevés du 29/12/2026)');
+{
+  // Plans saisis à la main dans le planificateur de Subsurface : descente 18 m/min, remontée 9 m/min,
+  // eau de mer 1,03, 1013 mbar, dernier palier 6 m, switch 1 min, temps fond descente comprise.
+  // Subsurface affiche des minutes entières et cale la fin des paliers sur une minute ronde du runtime ;
+  // JARVIS arrondit chaque palier à la minute supérieure : 1 min d'écart par palier est donc normale.
+  const parse = (txt) => Object.fromEntries(txt.split(' ').map((x) => x.split(':').map(Number)));
+  const format = (stops) => stops.map((s) => `${s.depth}:${s.duration}`).join(' ');
+  const compare = (name, dive, { subsurface, runtime, jarvis }) => {
+    const plan = planDive({ lastStop: 6, ...dive });
+    const mine = parse(format(plan.stops));
+    const theirs = parse(subsurface);
+    const depths = [...new Set([...Object.keys(mine), ...Object.keys(theirs)])];
+    const gap = Math.max(...depths.map((d) => Math.abs((mine[d] || 0) - (theirs[d] || 0))));
+    check(`${name} : paliers JARVIS inchangés`, format(plan.stops) === jarvis, format(plan.stops));
+    check(`${name} : au plus 1 min d'écart par palier`, gap <= 1, `Subsurface ${subsurface}`);
+    return plan.runtime - runtime;
+  };
+  const same = (name, dive, ref) => {
+    const diff = compare(name, { gfLow: 85, gfHigh: 85, ...dive }, ref);
+    check(`${name} : runtime à 1 min près`, Math.abs(diff) <= 1, `écart ${diff.toFixed(1)} min`);
+  };
+  const EAN27 = parseGas('EAN27'), EAN47 = parseGas('EAN47', 12), O2 = parseGas('O2', 6);
+
+  same('Air 40 m 25 min', { depth: 40, bottomTime: 25, gases: [parseGas('Air')] },
+    { subsurface: '9:2 6:32', runtime: 63, jarvis: '9:2 6:32' });
+  same('EAN27/47/O2 40 m 25 min (cas réel)', { depth: 40, bottomTime: 25, gases: [EAN27, EAN47, O2] },
+    { subsurface: '12:1 6:6', runtime: 37, jarvis: '12:1 6:7' });
+  same('EAN27/47/O2 40 m 40 min', { depth: 40, bottomTime: 40, gases: [EAN27, EAN47, O2] },
+    { subsurface: '12:1 9:4 6:16', runtime: 65, jarvis: '12:1 9:3 6:16' });
+  same('EAN27/47 sans O2 40 m 40 min', { depth: 40, bottomTime: 40, gases: [EAN27, EAN47] },
+    { subsurface: '12:1 9:4 6:31', runtime: 80, jarvis: '12:1 9:3 6:31' });
+
+  // GF bas < GF haut : JARVIS interpole le GF selon la profondeur (Baker), Subsurface trace une droite
+  // entre les pressions tolérées, plus stricte entre le premier palier et la surface. Écart attendu.
+  const diff = compare('Air/EAN50/O2 50 m 25 min GF 30/70',
+    { depth: 50, bottomTime: 25, gfLow: 30, gfHigh: 70, gases: [parseGas('Air'), parseGas('EAN50', 21), O2] },
+    { subsurface: '24:1 21:1 18:1 15:3 12:4 9:5 6:16', runtime: 61, jarvis: '21:1 18:1 15:2 12:3 9:5 6:15' });
+  check('GF 30/70 : JARVIS plus court de 4 min au plus (interpolation des GF)', diff <= 0 && diff >= -4, `écart ${diff.toFixed(1)} min`);
+}
+
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
 process.exit(failed ? 1 : 0);

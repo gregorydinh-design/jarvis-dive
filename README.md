@@ -50,6 +50,8 @@ npm test
 
 Les tests couvrent la physique tissulaire (Schreiner vs intégration numérique, saturation, demi-périodes), les gaz (MOD, END), la toxicité O2, l'absence de violation de plafond sur chaque plan, et un cas de référence de Subsurface (`tests/testplan.cpp`, `testMetric` : TX15/45, 79 m, 30 min, GF 100/100, EAN36 + O2 → 109 min). Résultat JARVIS DIVE : 109.0 min.
 
+Cinq plans relevés à la main dans Subsurface 6.0.5873 servent aussi de référence (section 18 des tests). En GF 85/85, les quatre plans concordent à 1 min près par palier et sur le runtime. En GF 30/70, JARVIS est plus court d'environ 3 min : il interpole le GF selon la profondeur (Baker), alors que Subsurface trace une droite entre les pressions tolérées, ce qui est plus strict entre le premier palier et la surface.
+
 ### Vérificateur de plan
 
 `planDive` ne renvoie un plan que si `engine/verify.js` l'a accepté ; sinon il lève `PLAN_REJECTED` et rien n'est affiché. Le vérificateur ne partage aucun code avec le planificateur (table de coefficients et intégration propres). Il contrôle, tous les 0,05 min pendant la remontée et à chaque palier, le GF atteint par les 16 compartiments (tolérance 0,1 point), ainsi que la position du premier palier, les vitesses, les profondeurs de switch, les ppO2 non signalées, le runtime et les tissus transmis à la plongée successive.
