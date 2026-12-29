@@ -1,6 +1,7 @@
 // JARVIS DIVE — Scénarios : plans de secours, perte de gaz, plongées successives.
 import { createEnvironment, Tissues, loadSegment } from './zhl16c.js';
 import { planDive, DEFAULTS } from './planner.js';
+import { DiveError } from './errors.js';
 
 const AIR = { o2: 0.21, he: 0 };
 export const CNS_HALF_TIME = 90; // min, élimination du CNS en surface
@@ -21,6 +22,9 @@ export function cnsAfterInterval(cns, minutes) {
  * applique l'intervalle de surface, et renvoie l'entrée enrichie des tissus / CNS / OTU.
  */
 export function withPreviousDive(input, previousInput, intervalMin) {
+  if (!(Number.isFinite(intervalMin) && intervalMin >= 0)) {
+    throw new DiveError('INVALID_SETTING', { field: 'surfaceInterval' }, 'Intervalle de surface vide ou invalide');
+  }
   const prev = planDive(previousInput);
   const env = createEnvironment({ ...DEFAULTS, ...input });
   return {

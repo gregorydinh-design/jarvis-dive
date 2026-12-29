@@ -2,6 +2,8 @@
 // Moteur pur : aucune dépendance au DOM, aucun appel réseau.
 // Toutes les pressions sont en bar absolus, les profondeurs en mètres, les temps en minutes.
 
+import { DiveError } from './errors.js';
+
 // Coefficients ZHL-16C (compartiment 1 = 1b, 5 min), valeurs a en bar.
 export const ZHL16C = Object.freeze({
   n2: {
@@ -102,6 +104,8 @@ export function ceilingPressure(tissues, gf) {
   for (let i = 0; i < N_COMPARTMENTS; i++) {
     const { p, a, b } = combinedAB(tissues, i);
     const tol = (p - a * gf) / (gf / b + 1 - gf);
+    // Un NaN ne doit jamais passer pour « aucun plafond ».
+    if (!Number.isFinite(tol)) throw new DiveError('INVALID_STATE', {}, 'Calcul de plafond invalide');
     if (tol > max) {
       max = tol;
       leading = i;

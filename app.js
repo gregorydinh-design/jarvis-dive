@@ -152,6 +152,7 @@ function errorText(e) {
     if (p.field) p.field = t('f_' + p.field);
     return t(e.code, p);
   }
+  if (e && e.code === 'INVALID_SETTING') return t('e_INVALID_SETTING', { field: t('f_' + e.params.field) });
   return e && e.code ? t('e_' + e.code, e.params) : String(e && e.message ? e.message : e);
 }
 

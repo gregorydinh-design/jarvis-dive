@@ -167,6 +167,12 @@ const fr = {
   e_NO_CONVERGENCE: 'Calcul de remontée non convergent',
   e_EXCESSIVE_DECO: 'Décompression excessive : plan abandonné',
   e_SWITCH_MISSING: 'Profondeur de switch manquante pour {gas}',
+  e_INVALID_SETTING: 'Réglage vide ou hors limites : {field}',
+  e_INVALID_STATE: 'Calcul de plafond invalide : aucun plan affiché',
+  e_PLAN_REJECTED: 'Plan refusé par le contrôle de sécurité ({reason}). Ne pas utiliser : replanifier avec un autre outil.',
+  f_descentRate: 'vitesse de descente', f_ascentRate: 'vitesse de remontée', f_lastStop: 'dernier palier', f_switchStopMin: 'arrêt au switch',
+  f_waterDensity: 'eau', f_sacBottom: 'SAC fond', f_sacDeco: 'SAC déco', f_reservePressure: 'réserve mini par bloc', f_minGasDivers: 'plongeurs (gaz mini)',
+  f_minGasStressFactor: 'SAC stress', f_minGasProblemMin: 'résolution au fond', f_surfaceInterval: 'intervalle de surface',
 };
 
 const en = {
@@ -334,6 +340,12 @@ const en = {
   e_NO_CONVERGENCE: 'Ascent calculation did not converge',
   e_EXCESSIVE_DECO: 'Excessive decompression: plan aborted',
   e_SWITCH_MISSING: 'Missing switch depth for {gas}',
+  e_INVALID_SETTING: 'Empty or out-of-range setting: {field}',
+  e_INVALID_STATE: 'Invalid ceiling calculation: no plan shown',
+  e_PLAN_REJECTED: 'Plan rejected by the safety check ({reason}). Do not use it: plan again with another tool.',
+  f_descentRate: 'descent rate', f_ascentRate: 'ascent rate', f_lastStop: 'last stop', f_switchStopMin: 'gas switch stop',
+  f_waterDensity: 'water', f_sacBottom: 'bottom SAC', f_sacDeco: 'deco SAC', f_reservePressure: 'minimum cylinder reserve', f_minGasDivers: 'divers (minimum gas)',
+  f_minGasStressFactor: 'stress SAC', f_minGasProblemMin: 'problem solving at depth', f_surfaceInterval: 'surface interval',
 };
 
 export const DICTS = { fr, en };

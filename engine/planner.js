@@ -9,6 +9,7 @@ import { createEnvironment, Tissues, loadSegment, ceilingPressure } from './zhl1
 import { makeGas, ppO2, mod, end, density } from './gases.js';
 import { oxygenExposure } from './oxygen.js';
 import { DiveError } from './errors.js';
+import { verifyPlan } from './verify.js';
 
 export const DEFAULTS = Object.freeze({
   gfLow: 85,
@@ -44,25 +45,78 @@ export const DEFAULTS = Object.freeze({
 
 const EPS = 1e-9;
 
+// Réglages numériques obligatoires : [min, max]. Une case vide arrive ici sous forme de NaN ;
+// elle doit être refusée, sinon toutes les comparaisons de plafond deviennent fausses.
+const SETTING_RANGES = {
+  descentRate: [1, 60],
+  ascentRate: [1, 30],
+  shallowDepth: [0, 30],
+  stopStep: [1, 10],
+  lastStop: [1, 10],
+  switchStopMin: [0, 30],
+  ppO2Bottom: [0.5, 2],
+  ppO2Deco: [0.5, 2],
+  ppO2Tolerance: [0, 0.1],
+  sacBottom: [1, 200],
+  sacDeco: [1, 200],
+  surfacePressure: [0.4, 1.1],
+  waterDensity: [0.95, 1.1],
+  reservePressure: [0, 300],
+  minGasDivers: [1, 10],
+  minGasStressFactor: [1, 10],
+  minGasProblemMin: [0, 60],
+  initialCns: [0, 10000],
+  initialOtu: [0, 100000],
+};
+
+const inRange = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
+
+function validateInput(cfg) {
+  if (!(inRange(cfg.depth, 0, 500) && cfg.depth > 0)) throw new DiveError('INVALID_DEPTH', {}, 'Profondeur invalide');
+  if (!(inRange(cfg.bottomTime, 0, 1440) && cfg.bottomTime > 0)) throw new DiveError('INVALID_TIME', {}, 'Temps fond invalide');
+  if (!cfg.gases || cfg.gases.length === 0) throw new DiveError('NO_GAS', {}, 'Au moins un gaz est requis');
+  if (!(cfg.gfLow > 0 && cfg.gfLow <= cfg.gfHigh && cfg.gfHigh <= 100)) throw new DiveError('INVALID_GF', {}, 'Gradient factors invalides');
+  const invalid = (field) => { throw new DiveError('INVALID_SETTING', { field }, `Réglage vide ou hors limites : ${field}`); };
+  for (const [field, [min, max]] of Object.entries(SETTING_RANGES)) if (!inRange(cfg[field], min, max)) invalid(field);
+  if (cfg.ascentRateShallow !== null && !inRange(cfg.ascentRateShallow, 1, 30)) invalid('ascentRateShallow');
+  if (cfg.initialTissues) {
+    const { n2, he } = cfg.initialTissues;
+    if (n2.length !== 16 || he.length !== 16 || ![...n2, ...he].every((x) => inRange(x, 0, 100))) invalid('initialTissues');
+  }
+}
+
 /**
- * Planifie une plongée carrée.
+ * Planifie une plongée carrée, puis fait contrôler le résultat par le vérificateur indépendant.
+ * Seul point d'entrée du moteur : un plan non vérifié n'est jamais renvoyé (erreur PLAN_REJECTED).
  * @param {object} input { depth, bottomTime, gases: [fond, déco...], ...réglages }
  */
 export function planDive(input) {
   const cfg = { ...DEFAULTS, ...input };
+  const plan = computePlan(cfg);
+  const check = verifyPlan(plan, cfg);
+  if (!check.ok) {
+    const reason = check.violations[0].code;
+    throw new DiveError('PLAN_REJECTED', { reason, violations: check.violations }, `Plan refusé par le vérificateur : ${reason}`);
+  }
+  return { ...plan, verification: { ok: true, maxGfExcess: check.maxGfExcess, surfaceGf: check.surfaceGf } };
+}
+
+function computePlan(cfg) {
+  validateInput(cfg);
   const env = createEnvironment(cfg);
   const gfLow = cfg.gfLow / 100;
   const gfHigh = cfg.gfHigh / 100;
   const rateShallow = cfg.ascentRateShallow || cfg.ascentRate;
 
-  if (!(cfg.depth > 0)) throw new DiveError('INVALID_DEPTH', {}, 'Profondeur invalide');
-  if (!(cfg.bottomTime > 0)) throw new DiveError('INVALID_TIME', {}, 'Temps fond invalide');
-  if (!cfg.gases || cfg.gases.length === 0) throw new DiveError('NO_GAS', {}, 'Au moins un gaz est requis');
-  if (gfLow <= 0 || gfHigh <= 0 || gfLow > gfHigh || gfHigh > 1) throw new DiveError('INVALID_GF', {}, 'Gradient factors invalides');
-
   const gases = cfg.gases.map((g, i) => {
     const gas = g.o2 !== undefined && g.n2 !== undefined ? { ...g } : { ...makeGas(g), volume: g.volume, startPressure: g.startPressure };
+    if (![gas.o2, gas.he, gas.n2].every((x) => inRange(x, 0, 1)) || gas.o2 <= 0 || Math.abs(gas.o2 + gas.he + gas.n2 - 1) > 1e-3) {
+      throw new DiveError('INVALID_MIX', { o2: gas.o2, he: gas.he }, `Mélange invalide : O2 ${gas.o2} / He ${gas.he}`);
+    }
     if (i === 0) gas.switchDepth = null;
+    else if (gas.switchDepth != null && !inRange(gas.switchDepth, 0, 500)) {
+      throw new DiveError('SWITCH_MISSING', { gas: gas.name }, `Profondeur de switch manquante pour ${gas.name}`);
+    }
     return gas;
   });
 

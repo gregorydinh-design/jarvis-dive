@@ -2,7 +2,9 @@
 import { createEnvironment, Tissues, loadSegment, ceilingPressure, PH2O, ZHL16C } from '../engine/zhl16c.js';
 import { parseGas, mod, end, defaultSwitchDepth } from '../engine/gases.js';
 import { cnsLimit } from '../engine/oxygen.js';
-import { planDive } from '../engine/planner.js';
+import { planDive, DEFAULTS } from '../engine/planner.js';
+import { verifyPlan } from '../engine/verify.js';
+import { readFileSync, readdirSync } from 'node:fs';
 import { contingencyPlans, withPreviousDive, surfaceInterval, cnsAfterInterval, maxBottomTime } from '../engine/scenarios.js';
 import { applyToolCalls, applyToolCall, TOOLS } from '../assistant/commands.js';
 import { parseCommand } from '../assistant/parser.js';
@@ -362,6 +364,90 @@ console.log('\n12. Compréhension hybride');
   check('LLM seulement pour une phrase non comprise', a2.source === 'llm' && llmCalled === 1 && a2.facts[0].id === 'tts');
   const a3 = await interpret('blabla', st, [], async () => { throw new Error('boom'); });
   check('LLM en panne : pas de plantage', a3.source === 'parser');
+}
+
+console.log('\n17. Vérificateur indépendant');
+{
+  const code = (over) => { try { planDive({ depth: 40, bottomTime: 25, gases: [parseGas('Air')], ...over }); return 'ACCEPTÉ'; } catch (e) { return e.code; } };
+  // Régression : une case GF vide donnait un plan sans aucun palier (0 min au lieu de 25)
+  check('GF vide refusé', code({ gfLow: NaN }) === 'INVALID_GF' && code({ gfHigh: NaN }) === 'INVALID_GF');
+  const fields = ['descentRate', 'ascentRate', 'lastStop', 'switchStopMin', 'ppO2Bottom', 'ppO2Deco', 'waterDensity', 'surfacePressure',
+    'sacBottom', 'sacDeco', 'reservePressure', 'minGasDivers', 'minGasStressFactor', 'minGasProblemMin', 'initialCns'];
+  const leaks = fields.filter((f) => code({ [f]: NaN }) !== 'INVALID_SETTING' || code({ [f]: undefined }) !== 'INVALID_SETTING');
+  check('Tout réglage vide refusé', leaks.length === 0, leaks.join(', ') || `${fields.length} réglages`);
+  check('Vitesse nulle ou négative refusée', code({ ascentRate: 0 }) === 'INVALID_SETTING' && code({ ascentRate: -9 }) === 'INVALID_SETTING' && code({ descentRate: 0 }) === 'INVALID_SETTING');
+  let nan = false;
+  try { const x = new Tissues(env); x.n2[3] = NaN; ceilingPressure(x, 0.85); } catch (e) { nan = e.code === 'INVALID_STATE'; }
+  check('Plafond NaN = erreur, jamais « pas de plafond »', nan);
+  let interval = false;
+  try { const d = { depth: 30, bottomTime: 25, gases: [parseGas('Air')] }; withPreviousDive(d, d, NaN); } catch (e) { interval = e.code === 'INVALID_SETTING'; }
+  check('Intervalle de surface vide refusé', interval);
+
+  // Sabotages : chaque altération d'un plan correct doit être détectée
+  const input = { depth: 45, bottomTime: 30, gfLow: 30, gfHigh: 85, gases: [parseGas('EAN27'), parseGas('EAN47', 12), parseGas('O2', 6)] };
+  const cfg = { ...DEFAULTS, ...input };
+  const good = planDive(input);
+  check('Plan correct accepté', verifyPlan(good, cfg).ok, `GF en surface ${good.verification.surfaceGf.toFixed(1)}`);
+  // Décale les runtimes et la synthèse pour que seul le défaut visé subsiste
+  const rebuild = (p) => {
+    let time = 0;
+    for (const s of p.segments) { time += s.duration; s.runtime = time; }
+    p.runtime = time;
+    p.tts = time - cfg.bottomTime;
+    p.stops = p.segments.filter((s) => s.kind === 'stop').map((s) => ({ depth: s.from, duration: s.duration, runtime: s.runtime, gas: s.gas }));
+  };
+  const sabotage = (name, expected, change, sync = true) => {
+    const p = structuredClone({ ...good, verification: null });
+    change(p);
+    if (sync) rebuild(p);
+    const codes = verifyPlan(p, cfg).violations.map((v) => v.code);
+    check(`Sabotage détecté : ${name}`, codes.includes(expected), codes.join(', ') || 'ACCEPTÉ');
+  };
+  const lastStop = (p) => p.segments.filter((s) => s.kind === 'stop').at(-1);
+  const firstStop = (p) => p.segments.find((s) => s.kind === 'stop');
+  sabotage('1 min de moins au dernier palier', 'GF', (p) => { lastStop(p).duration -= 1; });
+  sabotage('premier palier raccourci', 'GF', (p) => { firstStop(p).duration = 0; });
+  sabotage('paliers supprimés', 'GF', (p) => { p.segments = p.segments.filter((s) => s.kind !== 'stop'); });
+  sabotage('ancrage des GF trop profond', 'ANCHOR', (p) => { p.gfAnchorDepth = 39; });
+  sabotage('oxygène respiré à 12 m', 'GAS_TOO_DEEP', (p) => { p.segments.forEach((s) => { if (s.gas === 'EAN47') s.gasIndex = 2; }); });
+  sabotage('gaz fond remplacé', 'GAS_LIST', (p) => { p.gases[0].o2 = 0.32; });
+  sabotage('remontée trop rapide', 'ASCENT_RATE', (p) => { p.segments.find((s) => s.kind === 'ascent').duration /= 2; });
+  sabotage('profondeur max sous-estimée', 'MAX_DEPTH', (p) => { p.segments.forEach((s) => { if (s.from === 45) s.from = 42; if (s.to === 45) s.to = 42; }); });
+  sabotage('temps fond sous-estimé', 'BOTTOM_TIME', (p) => { p.segments.find((s) => s.kind === 'bottom').duration -= 5; });
+  sabotage('segment manquant', 'DEPTH_JUMP', (p) => { p.segments.splice(p.segments.findIndex((s) => s.kind === 'ascent'), 1); });
+  sabotage('palier affiché différent du palier calculé', 'STOPS', (p) => { p.stops[0] = { ...p.stops[0], duration: p.stops[0].duration + 1 }; }, false);
+  sabotage('runtime affiché faux', 'RUNTIME', (p) => { p.runtime -= 2; }, false);
+  sabotage('durée NaN', 'SEGMENT', (p) => { lastStop(p).duration = NaN; }, false);
+  sabotage('tissus de fin de plongée faussés', 'TISSUES', (p) => { p.tissuesAtSurface.n2[4] -= 0.1; }, false);
+
+  // Balayage : profils pseudo-aléatoires reproductibles, successives comprises
+  let seed = 20261229;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; };
+  const pick = (a) => a[Math.floor(rnd() * a.length)];
+  const randomDive = () => {
+    const gfLow = pick([10, 20, 30, 50, 70, 85, 100]);
+    const gases = [parseGas(pick(['Air', 'EAN27', 'EAN32', '18/45']))];
+    if (rnd() < 0.5) gases.push(parseGas(pick(['EAN47', 'EAN50']), pick([12, 15, 20, 21])));
+    if (rnd() < 0.5) gases.push(parseGas('O2', pick([3, 6])));
+    return { depth: pick([12, 18, 21, 25, 30, 33, 40, 41.5, 45, 50, 57, 60]), bottomTime: 5 + Math.floor(rnd() * 50), gases, gfLow,
+      gfHigh: pick([70, 80, 85, 95, 100].filter((x) => x >= gfLow)), lastStop: pick([3, 6]), ascentRate: pick([3, 6, 9, 10, 18]), switchStopMin: pick([0, 1, 3]) };
+  };
+  let accepted = 0;
+  const rejected = [];
+  for (let k = 0; k < 2000; k++) {
+    let dive = randomDive();
+    try {
+      if (k % 4 === 0) dive = withPreviousDive(dive, randomDive(), pick([30, 60, 180])).input;
+      planDive(dive);
+      accepted++;
+    } catch (e) { if (!['EXCESSIVE_DECO'].includes(e.code)) rejected.push(`${e.code} ${JSON.stringify(e.params)}`); }
+  }
+  check('2000 profils aléatoires : aucun plan refusé par le vérificateur', rejected.length === 0, rejected[0] || `${accepted} acceptés, ${2000 - accepted} en déco excessive`);
+
+  // Hors ligne : un module du moteur absent du cache empêcherait l'app de démarrer sans réseau
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const missing = readdirSync(new URL('../engine/', import.meta.url)).filter((f) => !sw.includes(`'engine/${f}'`));
+  check('Tous les modules du moteur sont en cache hors ligne', missing.length === 0, missing.join(', '));
 }
 
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
