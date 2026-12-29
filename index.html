@@ -64,7 +64,10 @@
         <div class="bar"><div id="llmBar"></div></div>
         <p id="llmInfo" class="meta"></p>
       </div>
-      <div id="convLog" class="conv-log" aria-live="polite"><p class="conv-empty" data-i18n="convEmpty">Les échanges avec JARVIS s'affichent ici.</p></div>
+      <div class="terminal">
+        <div class="term-bar"><span data-i18n="termTitle">Transcription</span><span id="termRec" class="term-rec" hidden>● REC</span></div>
+        <div id="convLog" class="term-log" role="log" aria-live="polite" tabindex="0" aria-label="Transcription"><p class="term-line term-hint" data-i18n="convEmpty">Prêt. Touchez Parler : votre phrase s'écrit ici.</p><p id="termLive" class="term-line me live" aria-hidden="true"><span id="termLiveText"></span><i class="term-cursor"></i></p></div>
+      </div>
     </section>
 
     <section class="card" aria-labelledby="h-plan">
@@ -166,7 +169,7 @@
     Outil d'aide à la planification en cours de validation. Il ne remplace ni la formation,
     ni l'ordinateur de plongée, ni le jugement du plongeur. Vérifiez chaque plan avec un second outil.
   </footer>
-  <p class="lab-link">JARVIS DIVE v1.1.0 · <a href="llm-test.html">Banc d'essai LLM</a></p>
+  <p class="lab-link">JARVIS DIVE v1.2.1 · <a href="llm-test.html">Banc d'essai LLM</a></p>
 
   <template id="gasRow">
     <div class="gas">

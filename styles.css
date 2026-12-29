@@ -92,6 +92,9 @@ tr.switch td { color: var(--accent); font-size: 14px; }
 
 .warnings { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .warnings li { padding: 8px 10px; border-radius: 8px; font-size: 14px; border-left: 4px solid; background: rgba(255,255,255,0.03); }
+.impossible-banner { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--danger); color: var(--danger); font-weight: 700; }
+.impossible .stops-wrap { opacity: 0.55; }
+.impossible .stops-wrap td { text-decoration: line-through; }
 .warnings .danger { border-color: var(--danger); }
 .warnings .warn { border-color: var(--warn); }
 .warnings .info { border-color: var(--info); }
@@ -171,21 +174,26 @@ tr.sc-danger td:first-child::before { content: '⚠ '; color: var(--danger); }
 .llm-row button { padding: 0 16px; }
 .bar { height: 6px; background: var(--panel); border-radius: 99px; overflow: hidden; margin-top: 8px; }
 .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-.conv-log {
-  display: flex; flex-direction: column; gap: 6px; margin-top: 10px;
-  height: 180px; max-height: 30vh; overflow-y: auto; overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch; padding: 8px 6px 8px 8px;
-  background: rgba(0,0,0,0.18); border: 1px solid var(--line); border-radius: 12px;
-  scrollbar-width: thin; scrollbar-color: var(--line) transparent;
-}
-.conv-empty { margin: auto; color: var(--muted); font-size: 13px; text-align: center; }
-.conv-log::-webkit-scrollbar { width: 6px; }
-.conv-log::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-.bubble { padding: 8px 12px; border-radius: 14px; font-size: 15px; max-width: 92%; line-height: 1.35; flex-shrink: 0; }
-.bubble.me { align-self: flex-end; background: var(--panel-2); font-style: italic; }
-.bubble.jarvis { align-self: flex-start; background: rgba(56,217,200,0.10); border: 1px solid rgba(56,217,200,0.35); }
-.bubble.err { border-color: var(--danger); background: rgba(255,107,107,0.08); }
-.bubble small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; font-style: normal; }
+/* Écran de transcription : terminal vert sur noir, identique dans les deux thèmes */
+.terminal { margin-top: 10px; border: 1px solid #1d5c33; border-radius: 10px; overflow: hidden; background: #030604; color: #3dff7c;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.term-bar { display: flex; justify-content: space-between; padding: 5px 10px; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase;
+  color: #2fc463; border-bottom: 1px solid #123a20; }
+.term-rec { color: #ff6b6b; }
+.term-log { height: 180px; max-height: 32vh; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 8px 10px;
+  scrollbar-width: thin; scrollbar-color: #1d5c33 transparent; }
+.term-line { position: relative; margin: 0 0 6px; padding-left: 1.4em; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.term-line::before { content: "·"; position: absolute; left: 0; }
+.term-line.me { color: #b6ffcd; }
+.term-line.me::before { content: ">"; color: #3dff7c; }
+.term-line.me b { color: #030604; background: #3dff7c; border-radius: 2px; padding: 0 3px; }
+.term-line.err { color: #ffc14d; }
+.term-line.err::before { content: "!"; font-weight: 700; }
+.term-line small { color: #2fa056; font-size: 11px; }
+.term-hint { color: #2fc463; }
+.term-cursor { display: inline-block; width: 0.55em; height: 1.05em; margin-left: 2px; vertical-align: text-bottom; background: #3dff7c; animation: term-blink 1.1s steps(1) infinite; }
+@keyframes term-blink { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .term-cursor { animation: none; } }
 
 .tile.low { border: 1px solid var(--danger); }
 .tile.low b { color: var(--danger); }
@@ -274,9 +282,6 @@ html[data-theme="light"] .tile { background: rgba(255, 255, 255, 0.75); }
 html[data-theme="light"] .tile span { color: var(--muted); }
 html[data-theme="light"] .warnings li { background: rgba(255, 255, 255, 0.7); }
 html[data-theme="light"] td { border-bottom-color: rgba(20, 80, 80, 0.1); }
-html[data-theme="light"] .bubble.me { background: #eaf6f3; }
-html[data-theme="light"] .bubble.jarvis { background: rgba(11, 138, 126, 0.08); border-color: rgba(11, 138, 126, 0.35); }
-html[data-theme="light"] .conv-log { background: rgba(255, 255, 255, 0.55); }
 html[data-theme="light"] .lang,
 html[data-theme="light"] .theme-btn { background: rgba(255, 255, 255, 0.7); color: #2f5357; }
 html[data-theme="light"] .lang button[aria-pressed="false"] { color: #2f5357; }

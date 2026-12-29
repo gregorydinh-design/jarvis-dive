@@ -311,7 +311,7 @@ function pressureSvg(plan, reserve) {
     const p = pts.at(-1)[1];
     const low = p < reserve;
     return `<circle cx="${x(maxT).toFixed(1)}" cy="${y(p).toFixed(1)}" r="3" fill="${style(i).c}"/>
-      <text x="${(x(maxT) + 8).toFixed(1)}" y="${(yEnd + 4).toFixed(1)}" font-size="11" fill="${low ? 'var(--danger)' : '#c9dbe6'}">${esc(g.name)} ${fmt(Math.max(0, p))}</text>`;
+      <text x="${(x(maxT) + 8).toFixed(1)}" y="${(yEnd + 4).toFixed(1)}" font-size="11" fill="${low ? 'var(--danger)' : '#c9dbe6'}">${esc(g.name)} ${g.missingLiters > 0 ? `−${g.missingLiters} L` : fmt(Math.max(0, p))}</text>`;
   }).join('');
   const legend = tracks.map(({ g, i }) => {
     const { c, d } = style(i);
@@ -372,14 +372,15 @@ function attachCrosshair(plan) {
 }
 
 const isLow = (g, reserve) => Number.isFinite(g.endPressure) && g.endPressure < reserve;
-const barText = (p) => `${fmt(Math.max(0, p))} bar`;
+// « 0 bar » laisserait croire que le bloc suffit tout juste : on affiche les litres manquants.
+const leftText = (g) => (g.missingLiters > 0 ? t('missing', { liters: g.missingLiters }) : `${fmt(Math.max(0, g.endPressure))} bar`);
 
 function updateBadges(plan, reserve) {
   rows().forEach((row, i) => {
     const badge = row.querySelector('.gas-left');
     const g = plan && plan.gases[i];
     if (!g || !Number.isFinite(g.endPressure)) { badge.textContent = ''; badge.classList.remove('low'); return; }
-    badge.textContent = barText(g.endPressure);
+    badge.textContent = leftText(g);
     badge.classList.toggle('low', isLow(g, reserve));
   });
 }
@@ -398,7 +399,7 @@ function contingencyTable(cfg) {
     const lowest = withCyl.reduce((m, g) => (!m || g.endPressure < m.endPressure ? g : m), null);
     const danger = p.warnings.some((w) => w.level === 'danger');
     const lowCell = lowest
-      ? `<td class="num ${isLow(lowest, cfg.reservePressure) ? 'low' : ''}">${barText(lowest.endPressure)}<span class="sc-stops">${esc(lowest.name)}</span></td>`
+      ? `<td class="num ${isLow(lowest, cfg.reservePressure) ? 'low' : ''}">${leftText(lowest)}<span class="sc-stops">${esc(lowest.name)}</span></td>`
       : '<td class="num">—</td>';
     return `<tr class="${danger ? 'sc-danger' : ''}"><td>${label}<span class="sc-stops">${esc(stopsCompact(p))}</span></td>
       <td class="num">${fmt(p.tts)}</td><td class="num">${fmt(p.runtime)}</td>${lowCell}</tr>`;
@@ -431,7 +432,7 @@ function render(plan, cfg) {
   const pd = cfg.ppO2Deco || 1.6;
   const gasTable = `<table><thead><tr><th>${t('gas')}</th><th class="num">MOD ${pb}/${pd}</th><th class="num">${t('consumption')}</th><th class="num">${t('left')}</th></tr></thead><tbody>${
     plan.gases.map((g) => `<tr><td>${esc(g.name)}</td><td class="num">${fmt(mod(g, pb, e))}/${fmt(mod(g, pd, e))} m</td><td class="num">${g.liters} L</td>
-      <td class="num ${isLow(g, cfg.reservePressure) ? 'low' : 'ok'}">${Number.isFinite(g.endPressure) ? barText(g.endPressure) : '—'}</td></tr>`).join('')
+      <td class="num ${isLow(g, cfg.reservePressure) ? 'low' : 'ok'}">${Number.isFinite(g.endPressure) ? leftText(g) : '—'}</td></tr>`).join('')
   }</tbody></table>`;
 
   const mg = plan.minGas;
@@ -443,11 +444,17 @@ function render(plan, cfg) {
     : '';
 
   const warnings = plan.warnings.length
-    ? `<ul class="warnings">${plan.warnings.map((w) => `<li class="${w.level}">${esc(w.params ? t('w_' + w.code, w.params) : w.message)}</li>`).join('')}</ul>`
+    ? `<ul class="warnings">${plan.warnings.map((w) => `<li class="${w.level}">${esc(w.params ? t('w_' + (w.key || w.code), w.params) : w.message)}</li>`).join('')}</ul>`
     : '';
 
+  // Plan irréalisable : il reste lisible pour comprendre, mais ne doit pas ressembler à un plan à suivre.
+  const impossible = plan.warnings.some((w) => w.code === 'HYPOXIC' || w.key === 'GAS_SHORT');
+  const banner = impossible ? `<p class="impossible-banner" role="alert">${esc(t('impossible'))}</p>` : '';
+
+  $('result').classList.toggle('impossible', impossible);
   $('result').innerHTML = `
     <h2>${t('plan')} · ${cfg.depth} m / ${cfg.bottomTime} min · GF ${cfg.gfLow}/${cfg.gfHigh}</h2>
+    ${banner}
     <div class="tiles">
       <div class="tile hero"><b>${fmt(plan.runtime)}</b><span>${t('runtime')}</span></div>
       <div class="tile"><b>${fmt(plan.tts)}</b><span>${t('tts')}</span></div>
@@ -465,7 +472,7 @@ function render(plan, cfg) {
     ${profileSvg(plan)}
     ${pressureSvg(plan, cfg.reservePressure)}
     <h3>${t('stops')}</h3>
-    ${stopsTable}
+    <div class="stops-wrap">${stopsTable}</div>
     <h3>${t('gases')}</h3>
     ${gasTable}
     ${minGasLine}
@@ -493,6 +500,7 @@ function update() {
     lastPlan = null;
     lastInput = null;
     updateBadges(null, 0);
+    $('result').classList.remove('impossible');
     $('result').innerHTML = `<h2>${t('plan')}</h2><p class="error">${esc(errorText(e))}</p>`;
   }
 }
@@ -508,6 +516,9 @@ function getState() {
     runtimeLimit: parseFloat($('runtimeLimit').value) || null,
     ppO2Bottom: ppO2Bottom(),
     ppO2Deco: ppO2Deco(),
+    lastStop: parseFloat($('lastStop').value),
+    repetitive: !!previousDive,
+    surfaceInterval: parseFloat($('surfaceInterval').value),
     gases: rows().map((row, i) => ({
       mix: row.querySelector('.gas-mix').value,
       switchDepth: i === 0 ? null : parseFloat(row.querySelector('.gas-depth').value),
@@ -523,6 +534,8 @@ function setState(st) {
   $('gfLow').value = st.gfLow;
   $('gfHigh').value = st.gfHigh;
   $('runtimeLimit').value = st.runtimeLimit || '';
+  if (st.lastStop) $('lastStop').value = st.lastStop;
+  if (st.repetitive && Number.isFinite(st.surfaceInterval)) $('surfaceInterval').value = st.surfaceInterval;
   if (st.ppO2Bottom) $('ppO2Bottom').value = st.ppO2Bottom;
   if (st.ppO2Deco) $('ppO2Deco').value = st.ppO2Deco;
   $('gfHolder').append(gfBtn, gfPanel); // mis à l'abri avant de reconstruire les lignes
@@ -584,12 +597,22 @@ function speak(text) {
 // Compréhension hybride (analyseur, puis LLM optionnel) → outils validés → moteur → réponse lue à voix haute.
 let convHistory = [];
 
+// Nombres surlignés dans ce qui a été entendu : c'est ce qu'il faut relire.
+const withNumbers = (text) => esc(text).replace(/&[^;]+;|\d+(?:[.,/]\d+)*/g, (m) => (m[0] === '&' ? m : `<b>${m}</b>`));
+
+/** Ajoute une ligne au terminal. cls : « me » (entendu), « jarvis » (réponse), « jarvis err » (à corriger). */
 function bubble(cls, text, meta = '') {
   const log = $('convLog');
-  log.querySelector('.conv-empty')?.remove();
-  log.insertAdjacentHTML('beforeend', `<div class="bubble ${cls}">${esc(text)}${meta ? `<small>${esc(meta)}</small>` : ''}</div>`);
-  while (log.children.length > 40) log.firstElementChild.remove();
+  log.querySelector('.term-hint')?.remove();
+  $('termLive').insertAdjacentHTML('beforebegin', `<p class="term-line ${cls}">${cls === 'me' ? withNumbers(text) : esc(text)}${meta ? `<small> [${esc(meta)}]</small>` : ''}</p>`);
+  while (log.children.length > 41) log.firstElementChild.remove();
   log.scrollTop = log.scrollHeight; // dernier échange visible, sans pousser la page
+}
+
+/** Transcription en direct, sur la dernière ligne du terminal. */
+function showLive(text) {
+  $('termLiveText').innerHTML = withNumbers(text);
+  $('convLog').scrollTop = $('convLog').scrollHeight;
 }
 
 async function converse(text, { voice = true } = {}) {
@@ -613,7 +636,7 @@ async function converse(text, { voice = true } = {}) {
       isError = true;
     }
   }
-  if (u.doubts && u.doubts.length) { parts.push(t('doubt', { list: u.doubts.map((d) => `« ${d} »`).join(', ') })); isError = true; }
+  if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
   if (u.note) parts.push(u.note);
   const facts = u.facts.length ? u.facts : (u.calls.length && !isError ? [{ id: 'summary' }] : []);
   if (facts.length) {
@@ -656,6 +679,7 @@ function refreshTalkButton() {
   $('talk').disabled = !usable;
   label.textContent = !usable ? t('talkUnavailable') : rec ? t(rec.opening ? 'talkOpening' : 'talkListening') : t('talkBtn');
   $('talk').classList.toggle('on', !!rec);
+  $('termRec').hidden = !rec || !!rec.opening;
 }
 
 function refreshVoicePanel(info = null) {
@@ -685,9 +709,9 @@ $('voiceInstall').addEventListener('click', async () => {
 voice.isInstalled().then((ok) => { voiceInstalled = ok; refreshVoicePanel(); refreshTalkButton(); });
 
 function listenOffline() {
-  const done = () => { rec = null; $('cmdInput').value = ''; refreshTalkButton(); };
+  const done = () => { rec = null; showLive(''); refreshTalkButton(); };
   rec = voice.listen({
-    onPartial: (text) => { if (rec) rec.opening = false; $('cmdInput').value = text; refreshTalkButton(); },
+    onPartial: (text) => { if (rec) rec.opening = false; showLive(text); refreshTalkButton(); },
     onEnd: (text) => { done(); if (text) converse(text); else bubble('jarvis err', t('voiceNothing')); },
     onError: (e) => { done(); bubble('jarvis err', t('voiceError', { error: e.name === 'NotAllowedError' ? t('voiceDenied') : e.message })); },
   });
@@ -699,20 +723,22 @@ function listenSafari() {
   rec.lang = lang === 'fr' ? 'fr-FR' : 'en-US';
   rec.interimResults = true;
   let finalText = '';
+  let heard = '';
   rec.onresult = (ev) => {
     let interim = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
       if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript;
       else interim += ev.results[i][0].transcript;
     }
-    $('cmdInput').value = finalText || interim;
+    heard = finalText || interim;
+    showLive(heard);
   };
   rec.onerror = (ev) => {
     if (ev.error !== 'no-speech' && ev.error !== 'aborted') bubble('jarvis err', t('srError', { error: ev.error }));
   };
   rec.onend = () => {
-    const said = finalText || $('cmdInput').value;
-    $('cmdInput').value = '';
+    const said = heard;
+    showLive('');
     rec = null;
     refreshTalkButton();
     converse(said);
