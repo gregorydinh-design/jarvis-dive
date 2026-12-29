@@ -92,6 +92,9 @@ tr.switch td { color: var(--accent); font-size: 14px; }
 
 .warnings { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; }
 .warnings li { padding: 8px 10px; border-radius: 8px; font-size: 14px; border-left: 4px solid; background: rgba(255,255,255,0.03); }
+.impossible-banner { margin: 0 0 12px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--danger); color: var(--danger); font-weight: 700; }
+.impossible .stops-wrap { opacity: 0.55; }
+.impossible .stops-wrap td { text-decoration: line-through; }
 .warnings .danger { border-color: var(--danger); }
 .warnings .warn { border-color: var(--warn); }
 .warnings .info { border-color: var(--info); }

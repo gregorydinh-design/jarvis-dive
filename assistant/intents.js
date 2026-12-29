@@ -55,7 +55,9 @@ export function parseQuestion(text) {
 export function understand(text, state) {
   const facts = parseQuestion(text);
   const scenario = facts.some((x) => ['plus_time', 'plus_depth', 'lost_gas'].includes(x.id));
-  const calls = scenario ? [] : parseCommand(text, state).calls.filter((c) => c.name !== 'get_plan');
+  const parsed = scenario ? { calls: [] } : parseCommand(text, state);
+  if (parsed.rejected) return { calls: [], facts: [], rejected: parsed.rejected };
+  const calls = parsed.calls.filter((c) => c.name !== 'get_plan');
   if (!facts.length && parseCommand(text, state).calls.some((c) => c.name === 'get_plan')) facts.push({ id: 'summary' }, { id: 'stops' });
   return { calls, facts };
 }

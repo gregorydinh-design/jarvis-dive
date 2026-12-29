@@ -21,6 +21,7 @@ const LIMITS = {
   pressure: [20, 300],
   switchDepth: [0, 150],
   runtimeLimit: [5, 600],
+  surfaceInterval: [0, 2880],
   ppO2Bottom: [0.8, 1.6],
   ppO2Deco: [1.0, 1.7],
 };
@@ -116,6 +117,22 @@ export const TOOLS = [
       name: 'set_ppo2',
       description: 'ppO2 maximale en bar : bottom = gaz fond (souvent 1.2 à 1.4), deco = gaz de déco (souvent 1.6).',
       parameters: { type: 'object', properties: { bottom: { type: 'number' }, deco: { type: 'number' } } },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_last_stop',
+      description: 'Profondeur du dernier palier : 3 ou 6 m. Ne change pas la profondeur de la plongée.',
+      parameters: { type: 'object', properties: { depth: { type: 'number' } }, required: ['depth'] },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'set_surface_interval',
+      description: 'Intervalle de surface avant la plongée successive, en minutes. Ne change pas le temps fond.',
+      parameters: { type: 'object', properties: { minutes: { type: 'number' } }, required: ['minutes'] },
     },
   },
   {
@@ -222,6 +239,19 @@ export function applyToolCall(state, call, envOptions = {}) {
       if (pd !== undefined) s.ppO2Deco = inRange('ppO2Deco', pd);
       if (pb !== undefined) changes.push({ code: 'c_PPO2_BOTTOM', params: { value: s.ppO2Bottom } });
       if (pd !== undefined) changes.push({ code: 'c_PPO2_DECO', params: { value: s.ppO2Deco } });
+      break;
+    }
+    case 'set_last_stop': {
+      const d = num(a.depth);
+      if (d !== 3 && d !== 6) throw new CommandError('x_LAST_STOP', { value: d });
+      s.lastStop = d;
+      changes.push({ code: 'c_LAST_STOP', params: { value: d } });
+      break;
+    }
+    case 'set_surface_interval': {
+      if (!s.repetitive) throw new CommandError('x_NOT_REPETITIVE', {});
+      s.surfaceInterval = inRange('surfaceInterval', num(a.minutes));
+      changes.push({ code: 'c_INTERVAL', params: { value: s.surfaceInterval } });
       break;
     }
     case 'get_plan':

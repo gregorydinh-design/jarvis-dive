@@ -23,6 +23,7 @@ export const DEFAULTS = Object.freeze({
   switchStopMin: 1,       // minutes minimales au palier de changement de gaz
   ppO2Bottom: 1.4,
   ppO2Deco: 1.6,
+  ppO2Min: 0.18,          // en dessous : hypoxie
   ppO2Tolerance: 0.03,    // arrondi admis (O2 à 6 m en eau de mer = 1.62 bar)
   sacBottom: 20,          // L/min en surface
   sacDeco: 15,
@@ -57,6 +58,7 @@ const SETTING_RANGES = {
   ppO2Bottom: [0.5, 2],
   ppO2Deco: [0.5, 2],
   ppO2Tolerance: [0, 0.1],
+  ppO2Min: [0.1, 0.21],
   sacBottom: [1, 200],
   sacDeco: [1, 200],
   surfacePressure: [0.4, 1.1],
@@ -189,6 +191,14 @@ function computePlan(cfg) {
       params: { pp: ppBottom, max: cfg.ppO2Bottom, gas: bottomGas.name, mod: mod(bottomGas, cfg.ppO2Bottom, env) },
       message: `ppO2 fond ${ppBottom.toFixed(2)} bar > ${cfg.ppO2Bottom} (MOD ${bottomGas.name} : ${mod(bottomGas, cfg.ppO2Bottom, env).toFixed(1)} m)` });
   }
+  // Hypoxie : le gaz fond est respiré dès la surface (aucun gaz de voyage n'est géré)
+  const ppSurface = ppO2(bottomGas, 0, env);
+  if (ppSurface < cfg.ppO2Min - EPS) {
+    const from = Math.ceil(env.depth(cfg.ppO2Min / bottomGas.o2));
+    warnings.push({ level: 'danger', code: 'HYPOXIC',
+      params: { gas: bottomGas.name, pp: ppSurface, min: cfg.ppO2Min, depth: from },
+      message: `${bottomGas.name} irrespirable en surface : ppO2 ${ppSurface.toFixed(2)} bar < ${cfg.ppO2Min} (hypoxie). Respirable à partir de ${from} m` });
+  }
   const endBottom = end(bottomGas, cfg.depth, env, { o2Narcotic: cfg.o2Narcotic });
   if (endBottom > 30 + EPS) {
     warnings.push({ level: endBottom > 40 ? 'warn' : 'info', code: 'END',
@@ -310,7 +320,13 @@ function computePlan(cfg) {
       out.endPressure = g.startPressure - gasUse[i] / g.volume;
       // Pression du bloc au fil de la plongée : [runtime (min), pression (bar)]
       out.pressureTrack = [...gasTrack[i], [runtime, gasUse[i]]].map(([tt, used]) => [tt, g.startPressure - used / g.volume]);
-      if (out.endPressure < cfg.reservePressure) {
+      // Litres manquants : endPressure reste brute (négative), mais « 0 bar » ne dit pas que le bloc ne suffit pas.
+      out.missingLiters = Math.max(0, Math.ceil(gasUse[i] - g.volume * g.startPressure - EPS));
+      if (out.missingLiters > 0) {
+        warnings.push({ level: 'danger', code: 'RESERVE', key: 'GAS_SHORT',
+          params: { gas: g.name, missing: out.missingLiters, needed: out.liters, available: Math.round(g.volume * g.startPressure) },
+          message: `${g.name} : il manque ${out.missingLiters} L (besoin ${out.liters} L, bloc ${Math.round(g.volume * g.startPressure)} L)` });
+      } else if (out.endPressure < cfg.reservePressure) {
         warnings.push({ level: 'danger', code: 'RESERVE',
           params: { gas: g.name, pressure: Math.max(0, out.endPressure), reserve: cfg.reservePressure },
           message: `${g.name} : ${Math.max(0, out.endPressure).toFixed(0)} bar restants < ${cfg.reservePressure} bar` });

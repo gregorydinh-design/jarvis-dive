@@ -10,6 +10,8 @@ PWA de planification de plongée technique, hors ligne, pour iPhone.
 - **Plans de secours** : +5 min, +3 m, +3 m +5 min, et perte de chaque gaz de déco.
 - **Plongée successive** : la plongée en cours devient la n°1 ; tissus, CNS (demi-vie 90 min) et OTU sont reportés après l'intervalle de surface.
 - **Parler à JARVIS** : bouton 🎙 (reconnaissance vocale de Safari) ou micro du clavier. Commandes (« 40 mètres 25 minutes EAN27, EAN47 à 12, oxygène à 6 », « rajoute 5 minutes », « bloc fond bi 12 ») et questions (« mon gaz fond tient ? », « et si je perds l'oxy ? », « et avec 10 minutes de plus ? »). Réponses lues à voix haute, **chiffres toujours calculés par le moteur**. Lien `?cmd=` pour Raccourcis / Siri.
+- **Phrase ambiguë = rien ne change** : si un nombre reste inexpliqué (« 50 à 21 », « palier de sécurité 3 minutes »), JARVIS cite le passage et ne modifie pas le plan. Un nombre proposé par le LLM mais jamais prononcé est refusé.
+- **Plan irréalisable signalé** : litres manquants affichés à la place de « 0 bar », et alerte d'hypoxie si le gaz fond a une ppO2 inférieure à 0,18 bar en surface (aucun gaz de voyage n'est géré).
 - **LLM optionnel** (🧠) : petit Qwen dans Safari (WebGPU), utilisé seulement quand l'analyseur intégré ne comprend pas la phrase. Il choisit quoi faire et quoi annoncer, il n'écrit jamais de chiffre. Téléchargé une fois (0,9 à 1,6 Go), puis disponible hors ligne.
 - **Thèmes** : sombre « récif » (banc de requins-marteaux au loin, récif corallien) et clair « Saint-Malo » (eaux émeraude, laminaires, granit rose, épave, phoque et bars au loin) ; bouton ☀️/🌙, suit le réglage de l'iPhone tant qu'aucun choix n'est fait.
 - **Langues** : français / anglais (bouton FR | EN, langue du téléphone par défaut).

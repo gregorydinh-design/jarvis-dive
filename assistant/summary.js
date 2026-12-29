@@ -16,10 +16,10 @@ export function planSummary(plan, t, { spoken = false } = {}) {
   parts.push(t('s_times', { tts: round(plan.tts), runtime: round(plan.runtime) }));
   const gas = plan.gases
     .filter((g) => Number.isFinite(g.endPressure))
-    .map((g) => t('s_gasLeft', { gas: spoken ? spokenGas(g.name, t) : g.name, bar: Math.max(0, round(g.endPressure)) }));
+    .map((g) => (g.missingLiters > 0 ? t('s_gasShort', { gas: spoken ? spokenGas(g.name, t) : g.name, missing: g.missingLiters }) : t('s_gasLeft', { gas: spoken ? spokenGas(g.name, t) : g.name, bar: Math.max(0, round(g.endPressure)) })));
   if (gas.length) parts.push(t('s_gas', { list: gas.join(', ') }));
   const alerts = plan.warnings.filter((w) => w.level === 'danger');
-  if (alerts.length) parts.push(t('s_alerts', { list: alerts.map((w) => (w.params ? t('w_' + w.code, w.params) : w.message)).join('. ') }));
+  if (alerts.length) parts.push(t('s_alerts', { list: alerts.map((w) => (w.params ? t('w_' + (w.key || w.code), w.params) : w.message)).join('. ') }));
   return parts.join(' ');
 }
 
