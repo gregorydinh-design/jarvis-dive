@@ -612,6 +612,7 @@ async function converse(text, { voice = true } = {}) {
       isError = true;
     }
   }
+  if (u.doubts && u.doubts.length) { parts.push(t('doubt', { list: u.doubts.map((d) => `« ${d} »`).join(', ') })); isError = true; }
   if (u.note) parts.push(u.note);
   const facts = u.facts.length ? u.facts : (u.calls.length && !isError ? [{ id: 'summary' }] : []);
   if (facts.length) {

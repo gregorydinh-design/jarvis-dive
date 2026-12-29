@@ -450,5 +450,28 @@ console.log('\n17. Vérificateur indépendant');
   check('Tous les modules du moteur sont en cache hors ligne', missing.length === 0, missing.join(', '));
 }
 
+console.log('\n18. Dictée réelle (transcriptions de reconnaissance vocale)');
+{
+  const st = { depth: 40, bottomTime: 25, gfLow: 85, gfHigh: 85, gases: [{ mix: 'EAN27', switchDepth: null }] };
+  const u = (q) => understand(q, st);
+  const json = (q) => JSON.stringify(u(q).calls);
+  const deco = '[{"name":"add_deco_gas","args":{"mix":"EAN47","switch_depth":12}},{"name":"add_deco_gas","args":{"mix":"O2","switch_depth":6}}]';
+  // Régression : « Itox47 à 12 mètres » était compris « profondeur 12 m »
+  check('« Itox47 à 12 mètres. Oxygène à 6 mètres. » = gaz de déco, pas une profondeur', json('Itox47 à 12 mètres. Oxygène à 6 mètres.') === deco, json('Itox47 à 12 mètres. Oxygène à 6 mètres.'));
+  const full = u('40 mètres, 25 minutes, Nitrox 27. Itox47 à 12 mètres. Oxygène à 6 mètres.').calls.filter((c) => c.name === 'set_dive' && c.args.depth !== undefined);
+  check('Plongée complète dictée : une seule profondeur, 40 m', full.length === 1 && full[0].args.depth === 40);
+  check('« Gradient factor. 30, 85. »', json('Gradient factor. 30, 85.') === '[{"name":"set_gf","args":{"low":30,"high":85}}]');
+  for (const q of ['Raj 5 minutes.', '32 mètres ou 32.', 'Xyz47 à 12 mètres.', 'Itox à 12 mètres.', '40 mètres 25 minutes 12 mètres']) {
+    const r = u(q);
+    check(`« ${q} » : rien appliqué, on fait répéter`, r.calls.length === 0 && r.doubts.length > 0, r.doubts.join(', '));
+  }
+  let asked = false;
+  const r = await interpret('Raj 5 minutes.', st, [], async () => { asked = true; return '{}'; });
+  check('Le LLM ne devine pas un nombre mal entendu', !asked && r.doubts.length > 0);
+  const ok = ['40 mètres 25 minutes nitrox 27', 'on descend sur l\'épave à 42 mètres et on y reste une vingtaine de minutes', 'rajoute cinq minutes et mets un bi 12', 'let\'s do 35 meters for half an hour', '32 mètres au 32', 'gf 30 85', 'nitrox 32 en bi 12 à 230 bars'];
+  const wrong = ok.filter((q) => u(q).doubts.length || !u(q).calls.length);
+  check('Les phrases correctes passent toujours', wrong.length === 0, wrong.map((q) => `${q} → ${u(q).doubts.join('|')}`).join(' ; '));
+}
+
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
 process.exit(failed ? 1 : 0);

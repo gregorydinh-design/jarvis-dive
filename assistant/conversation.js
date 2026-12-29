@@ -14,6 +14,8 @@ import { buildDialogMessages, readDialog } from './llm.js';
  */
 export async function interpret(said, state, history = [], llmDialog = null) {
   const parsed = understand(said, state);
+  // Nombre mal entendu : faire répéter, sans laisser le LLM deviner.
+  if (parsed.doubts.length) return { ...parsed, note: '', source: 'parser', ms: 0 };
   if (parsed.calls.length || parsed.facts.length) return { ...parsed, note: '', source: 'parser', ms: 0 };
   if (!llmDialog) return { ...parsed, note: '', source: 'parser', ms: 0 };
   const t0 = Date.now();

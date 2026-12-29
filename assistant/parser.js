@@ -24,12 +24,14 @@ const APPROX = { dizaine: 10, quinzaine: 15, vingtaine: 20, trentaine: 30, quara
 
 export function normalize(text) {
   let s = String(text).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  s = s.replace(/[’']/g, ' ').replace(/[.,;:!?]/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/[’']/g, ' ').replace(/[.,;:!?«»"()]/g, ' ').replace(/\s+/g, ' ').trim();
   s = s.replace(/\be\s?a\s?n\b/g, 'ean').replace(/\bian\b/g, 'ean').replace(/\bo\s?2\b/g, 'o2');
   s = s.replace(/\b(?:une )?(dizaine|quinzaine|vingtaine|trentaine|quarantaine|cinquantaine|soixantaine)(?: de)?\b/g, (_, w) => String(APPROX[w]));
   s = s.replace(/\b(?:une )?demi[\s-]?heure\b|\bhalf an hour\b/g, '30 minutes');
   s = s.replace(/\b(?:une|an|one) (?:heure|hour)\b/g, '60 minutes');
   s = wordsToNumbers(s);
+  // Dictée : « itox47 », « nitro 32 », « nitrocs 27 » → nitrox. Le nombre, lui, n'est jamais corrigé.
+  s = s.replace(/\b(?:[a-z]{0,3}tr?ox|nitro[a-z]{0,3})\s?(\d{2})\b/g, 'nitrox $1');
   // Jargon : « au 32 », « du 50 » = nitrox (nombre 21 à 99 non suivi d'une unité)
   s = s.replace(/\b(au|du) (2[1-9]|[3-9]\d)\b(?!\s?(?:metres?|meters?|m\b|min|minutes?|mn\b|bars?|b\b|l\b|litres?|liters?|%))/g, '$1 ean$2');
   return ` ${s} `;
@@ -38,6 +40,13 @@ export function normalize(text) {
 const GAS = String.raw`(?:(air)|(oxygene|oxygen|oxy|o2)|(?:nitrox|eanx|ean|nx)\s?(\d{2})|(?:trimix|tx|tmx)\s?(\d{1,2})\s?(?:\/|sur|over|\s)\s?(\d{1,2}))`;
 const MIN = String.raw`(?:minutes?|mins?|mn)`;
 const MET = String.raw`(?:metres?|meters?|m)`;
+
+// Mots admis juste avant une profondeur ou un temps absolu. Tout autre mot collé au nombre
+// (« raj 5 minutes », « xyz47 à 12 mètres ») est peut-être une commande ou un gaz mal entendu.
+const BEFORE_NUMBER = new Set(('a au de du des d en et est sur vers pour pendant dans avec le la les l un une je on fais fait faire pars part partir '
+  + 'met mets mettre passe passer plonge plongee plonger descend descends descendre reste rester max maxi fond profondeur temps duree soit environ '
+  + 'epave tombant roche recif site wreck reef do jusqu maintenant alors finalement plutot prevois planifie calcule simule jarvis non oui ok '
+  + 'at to for the of dive diving depth time bottom go set make plan is about with and then stay down').split(' '));
 
 const o2Of = (mix) => (mix === 'O2' ? 100 : mix === 'Air' ? 21 : parseInt(mix.replace(/^(EAN|TX)/, ''), 10));
 
@@ -52,11 +61,18 @@ function gasFrom(m, offset = 1) {
 /**
  * @param {string} text phrase dictée
  * @param {object} state état courant (pour savoir quel gaz est au fond)
- * @returns {{ calls: Array<{name, args}>, normalized: string }}
+ * @returns {{ calls: Array<{name, args}>, doubts: string[], normalized: string }}
+ *   doubts : morceaux de phrase contenant un nombre mal compris. S'il y en a, ne rien appliquer (voir understand).
  */
 export function parseCommand(text, state = null) {
   let s = normalize(text);
   const calls = [];
+  const doubts = [];
+  // À appeler avant d'effacer m : regarde le mot collé devant le nombre.
+  const checkBefore = (m) => {
+    const before = s.slice(0, m.index).match(/(\S+)\s?$/);
+    if (before && !BEFORE_NUMBER.has(before[1])) doubts.push(`${before[1]} ${m[0].trim()}`);
+  };
   const blank = (m) => { s = s.replace(m, ' '.repeat(m.length)); };
   const each = (re, fn) => { for (const m of [...s.matchAll(re)]) { fn(m); blank(m[0]); } };
 
@@ -138,9 +154,20 @@ export function parseCommand(text, state = null) {
 
   // 6. Profondeur et temps absolus
   each(new RegExp(String.raw`\b(?:profondeur|depth|a|at)?\s?(\d{1,3})\s?${MET}\b`, 'g'),
-    (m) => calls.push({ name: 'set_dive', args: { depth: +m[1] } }));
+    (m) => { checkBefore(m); calls.push({ name: 'set_dive', args: { depth: +m[1] } }); });
   each(new RegExp(String.raw`\b(?:temps fond|temps|bottom time|time|pendant|for)?\s?(\d{1,3})\s?${MIN}\b`, 'g'),
-    (m) => calls.push({ name: 'set_dive', args: { bottom_time: +m[1] } }));
+    (m) => { checkBefore(m); calls.push({ name: 'set_dive', args: { bottom_time: +m[1] } }); });
+
+  // 6a. Deux profondeurs ou deux temps fond différents, ou un nombre que rien n'a expliqué : on ne devine pas.
+  for (const key of ['depth', 'bottom_time']) {
+    const values = [...new Set(calls.filter((c) => c.name === 'set_dive' && c.args[key] !== undefined).map((c) => c.args[key]))];
+    if (values.length > 1) doubts.push(values.map((v) => `${v} ${key === 'depth' ? 'm' : 'min'}`).join(' / '));
+  }
+  if (calls.length) {
+    for (const m of s.matchAll(/(?:(\S+)\s)?(\S*\d\S*)/g)) {
+      if (m[2] !== '1') doubts.push([m[1], m[2]].filter(Boolean).join(' ')); // « 1 » seul = l'article « un », « une »
+    }
+  }
 
   // 6b. "EAN32 à 30 m" dit pour le gaz fond : un switch à la profondeur de la plongée (ou plus bas) n'a pas de sens
   if (!bottomSet) {
@@ -167,5 +194,5 @@ export function parseCommand(text, state = null) {
   const bottomMix = calls.find((c) => c.name === 'set_bottom_gas')?.args.mix;
   for (const c of calls) if (c.name === 'set_cylinder' && c.pending && bottomMix && c.args.gas === bottomMix) c.args.gas = 'bottom';
   const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (ORDER[x.c.name] - ORDER[y.c.name]) || (x.i - y.i)).map((x) => x.c);
-  return { calls: sorted.map(({ name, args }) => ({ name, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) })), normalized: normalize(text).trim() };
+  return { calls: sorted.map(({ name, args }) => ({ name, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) })), doubts: [...new Set(doubts)], normalized: normalize(text).trim() };
 }

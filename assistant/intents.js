@@ -51,11 +51,14 @@ export function parseQuestion(text) {
 /**
  * Compréhension complète sans LLM : commandes + questions.
  * « et si j'ajoute 5 minutes ? » est une question (scénario), pas une commande.
+ * Si un morceau contenant un nombre est douteux, rien n'est appliqué : `doubts` dit quoi faire répéter.
  */
 export function understand(text, state) {
   const facts = parseQuestion(text);
   const scenario = facts.some((x) => ['plus_time', 'plus_depth', 'lost_gas'].includes(x.id));
-  const calls = scenario ? [] : parseCommand(text, state).calls.filter((c) => c.name !== 'get_plan');
-  if (!facts.length && parseCommand(text, state).calls.some((c) => c.name === 'get_plan')) facts.push({ id: 'summary' }, { id: 'stops' });
-  return { calls, facts };
+  const parsed = parseCommand(text, state);
+  const calls = scenario ? [] : parsed.calls.filter((c) => c.name !== 'get_plan');
+  if (calls.length && parsed.doubts.length) return { calls: [], facts: [], doubts: parsed.doubts };
+  if (!facts.length && parsed.calls.some((c) => c.name === 'get_plan')) facts.push({ id: 'summary' }, { id: 'stops' });
+  return { calls, facts, doubts: [] };
 }
