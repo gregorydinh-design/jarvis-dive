@@ -26,7 +26,7 @@ const LIMITS = {
   ppO2Deco: [1.0, 1.7],
 };
 
-const CYL_BOTTOM = { volume: 12, startPressure: 200 };
+const CYL_BOTTOM = { volume: 15, startPressure: 200 };
 const CYL_DECO = { volume: 7, startPressure: 200 };
 
 function inRange(field, value, key = field) {

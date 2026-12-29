@@ -5,7 +5,7 @@ import { createEnvironment } from './engine/zhl16c.js';
 import { contingencyPlans, withPreviousDive } from './engine/scenarios.js';
 import { optimalBottomTime, OPTIMAL_LIMITS } from './engine/optimal.js';
 import { detectLang, saveLang, makeT } from './i18n.js';
-import { applyToolCalls } from './assistant/commands.js';
+import { applyToolCalls, DEFAULT_CYLINDERS } from './assistant/commands.js';
 import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
@@ -19,8 +19,8 @@ const STORE_KEY = 'jarvis-dive:v3';
 const NUM_FIELDS = ['depth', 'bottomTime', 'gfLow', 'gfHigh', 'descentRate', 'ascentRate', 'lastStop',
   'switchStopMin', 'ppO2Bottom', 'ppO2Deco', 'waterDensity', 'sacBottom', 'sacDeco',
   'reservePressure', 'minGasDivers', 'minGasStressFactor', 'minGasProblemMin', 'surfaceInterval', 'runtimeLimit', 'decoLimit'];
-const CYL_BOTTOM = { vol: 12, bar: 200 };
-const CYL_DECO = { vol: 7, bar: 200 };
+const CYL_BOTTOM = { vol: DEFAULT_CYLINDERS.bottom.volume, bar: DEFAULT_CYLINDERS.bottom.startPressure };
+const CYL_DECO = { vol: DEFAULT_CYLINDERS.deco.volume, bar: DEFAULT_CYLINDERS.deco.startPressure };
 const DEFAULT_GASES = [{ mix: 'Air', depth: '', ...CYL_BOTTOM }];
 
 let lang = detectLang();
