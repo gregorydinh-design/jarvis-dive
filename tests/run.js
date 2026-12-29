@@ -596,5 +596,68 @@ console.log('\n22. Voix hors ligne');
   check('Le moteur vocal se charge ; silence = aucun texte', e.finish() === '');
 }
 
+console.log('\n23. Dictée coupée par une pause (iPhone, 29/12/2026)');
+{
+  const st = { depth: 30, bottomTime: 20, gfLow: 85, gfHigh: 85, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
+  const said = (q) => { const u = understand(q, st); if (u.rejected) throw new Error(`refusée : ${u.rejected}`); return applyToolCalls(st, u.calls).state; };
+  const desc = (x) => `${x.depth} ${x.bottomTime} ${x.gfLow}/${x.gfHigh} ${x.gases.map((g) => `${g.mix}@${g.switchDepth ?? '-'}`).join(' ')}`;
+  const tryDesc = (q) => { try { return desc(said(q)); } catch (e) { return e.message; } };
+  for (const q of ['OK prépare-moi', 'Prépare-moi une', '40 mètres et', '40 mètres, 25 minutes, nitrox', 'rajoute', 'oxygène à']) {
+    const u = understand(q, st);
+    check(`Phrase coupée : « ${q} » ne change rien et ne répond pas`, u.unfinished && !u.calls.length && !u.facts.length);
+  }
+  check('« OK » seul ne lit pas le plan', understand('OK', st).facts.length === 0);
+  check('« est-ce que tout est ok ? » reste une question', understand('est-ce que tout est ok ?', st).facts.some((f) => f.id === 'alerts'));
+  const want = '40 25 85/85 EAN27@-';
+  for (const q of ['OK prépare-moi une plongée à 40 mètres, 25 minutes, nitrox 27', 'prépare-moi une plongée de 25 minutes à 40 mètres au nitrox 27', 'mets-moi 40 mètres, 25 minutes, nitrox 27']) check(`« ${q} »`, tryDesc(q) === want, tryDesc(q));
+  check('« une heure » = 60 min, « vingt et une minutes » = 21 min', said('une heure').bottomTime === 60 && said('vingt et une minutes').bottomTime === 21);
+  check('« 40 mètres, 25 minutes, rajoute 5 minutes » = 30 min', said('40 mètres, 25 minutes, rajoute 5 minutes').bottomTime === 30);
+  check('« 25 minutes, enlève 5 minutes » = 20 min', said('25 minutes, enlève 5 minutes').bottomTime === 20);
+  check('« 40 mètres, 3 mètres de plus » = 43 m', said('40 mètres, 3 mètres de plus').depth === 43);
+  check('« GF trente quatre-vingt-cinq » = 30/85', tryDesc('GF trente quatre-vingt-cinq') === '30 20 30/85 Air@-');
+  check('« quatre-vingt-dix minutes », « soixante-dix-sept minutes »', said('quatre-vingt-dix minutes').bottomTime === 90 && said('soixante-dix-sept minutes').bottomTime === 77);
+  check('« nitrox trente-quatre, vingt-cinq minutes » reste 34 et 25', tryDesc('nitrox trente-quatre, vingt-cinq minutes') === '30 25 85/85 EAN34@-');
+
+  const { hasEndWord, withoutEndWord } = await import('../assistant/end-word.js');
+  check('« terminé », « terminer », « c\'est terminé. » finissent la dictée', ['40 mètres terminé', '40 mètres, terminer', '40 mètres. C\'est terminé.', '40 mètres Terminée'].every((x) => hasEndWord(x) && /^40 mètres[.,]?$/.test(withoutEndWord(x))));
+  check('Le mot de fin ne compte qu\'à la fin, et entier', !hasEndWord('terminé à 40 mètres') && !hasEndWord('interminé') && !hasEndWord('40 mètres'));
+
+  // Safari simulé : sessions de reconnaissance avec des résultats livrés en morceaux
+  const { listenBrowser } = await import('../assistant/safari-voice.js');
+  const sleep = (ms) => new Promise((r) => { setTimeout(r, ms); });
+  const times = { wait: (x) => (hasEndWord(x) ? 20 : 150), nothing: 120, max: 2000, closing: 60 };
+  const session = async (script, { deaf = false } = {}) => {
+    let sr;
+    const seen = { ends: [], errors: [], continuous: null };
+    class FakeSR {
+      start() { sr = this; seen.continuous = this.continuous; }
+      stop() { if (!deaf) setTimeout(() => this.onend(), 5); }
+      abort() { seen.aborted = true; }
+    }
+    const l = listenBrowser(FakeSR, 'fr-FR', { onPartial: () => {}, onEnd: (x) => seen.ends.push(x), onError: (e) => seen.errors.push(e) }, times);
+    const say = (...parts) => sr.onresult({ resultIndex: parts.length - 1, results: parts.map((x) => Object.assign([{ transcript: x }], { isFinal: true })) });
+    await script({ say, sr: () => sr, stop: l.stop, seen });
+    await sleep(320);
+    return seen;
+  };
+  const paused = await session(async ({ say, seen }) => {
+    say('OK prépare-moi'); await sleep(80);
+    seen.early = seen.ends.length;
+    say('OK prépare-moi', ' une plongée à 40 mètres'); await sleep(80);
+    say('OK prépare-moi', ' une plongée à 40 mètres', ' 25 minutes nitrox 27 terminé');
+  });
+  check('Pause après « prépare-moi » : la phrase entière arrive, une seule fois', paused.continuous === true && paused.early === 0 && paused.ends.length === 1 && tryDesc(paused.ends[0]) === want, paused.ends.join(' | '));
+  const silent = await session(async ({ say }) => { say('40 mètres 25 minutes'); });
+  check('Sans « terminé », un long silence finit la phrase', silent.ends.join() === '40 mètres 25 minutes');
+  const tapped = await session(async ({ say, stop }) => { say('40 mètres'); stop(); });
+  check('Appui sur le bouton : phrase traitée', tapped.ends.join() === '40 mètres');
+  const stuck = await session(async () => {}, { deaf: true });
+  check('Safari muet qui ne se ferme pas : écoute terminée quand même', stuck.ends.length === 1 && stuck.ends[0] === '' && stuck.aborted);
+  const denied = await session(async ({ sr }) => { sr().onerror({ error: 'not-allowed' }); sr().onend(); });
+  check('Micro refusé : erreur signalée une fois', denied.errors.join() === 'not-allowed' && !denied.ends.length);
+  const swTxt = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  check('Modules de dictée en cache hors ligne', ['safari-voice', 'end-word', 'voice'].every((f) => swTxt.includes(`'assistant/${f}.js'`)));
+}
+
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
 process.exit(failed ? 1 : 0);

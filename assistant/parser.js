@@ -10,13 +10,23 @@ const UNITS = {
 };
 const TENS = { vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60 };
 
+const ARTICLE_UNITS = 'heures?|hours?|minutes?|mins?|mn|metres?|meters?|m|h|litres?|liters?|bars?|virgule|point|sur|over';
+
 function wordsToNumbers(s) {
   // "quarante-cinq", "quarante cinq", "vingt et un", "dix-huit", "forty five"
   s = s.replace(/\b(dix)[\s-](sept|huit|neuf)\b/g, (_, a, b) => String(10 + UNITS[b]));
+  // « quatre-vingt-cinq » = 85, y compris dans « trente quatre-vingt-cinq » (30 puis 85). Sans trait d'union après
+  // une dizaine (« trente quatre vingt cinq »), on ne peut pas trancher : la lecture habituelle (34, 25) est gardée.
+  s = s.replace(/\b(soixante)[\s-](1[789])\b/g, (_, t, u) => String(60 + +u));
+  s = s.replace(new RegExp(`(?<!-)\\bquatre(?:-vingts?|(?<!\\b(?:${Object.keys(TENS).join('|')}) quatre) vingts?)(?:[\\s-](1[789]|${Object.keys(UNITS).join('|')}))?\\b`, 'g'),
+    (_, u) => String(80 + (u === undefined ? 0 : UNITS[u] ?? +u)));
   s = s.replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})(?:[\\s-]et[\\s-]|[\\s-])(${Object.keys(UNITS).join('|')})\\b`, 'g'),
     (_, t, u) => String(TENS[t] + UNITS[u]));
   s = s.replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})\\b`, 'g'), (_, t) => String(TENS[t]));
-  s = s.replace(new RegExp(`\\b(${Object.keys(UNITS).join('|')})\\b`, 'g'), (w) => String(UNITS[w]));
+  // « une plongée » : article, pas le nombre 1 (sinon la phrase est refusée pour un nombre inexpliqué)
+  const numberNext = new RegExp(`^ ?(?:\\d|(?:${ARTICLE_UNITS}|${Object.keys(UNITS).join('|')})\\b)`);
+  s = s.replace(new RegExp(`\\b(?:${Object.keys(UNITS).join('|')})\\b`, 'g'),
+    (w, at, all) => (/^(?:un|une|one)$/.test(w) && !numberNext.test(all.slice(at + w.length)) ? w : String(UNITS[w])));
   return s;
 }
 
@@ -51,7 +61,7 @@ const OTHER_TOPIC = new RegExp(String.raw`\b${TOPIC}\b[^0-9]{0,30}\d+(?:\s?(?:${
 // Mots admis juste avant une profondeur ou un temps absolu. Tout autre mot collé au nombre
 // (« raj 5 minutes », « xyz47 à 12 mètres ») est peut-être une commande ou un gaz mal entendu.
 const BEFORE_NUMBER = new Set(('a au de du des d en et est sur vers pour pendant dans avec le la les l un une je on fais fait faire pars part partir '
-  + 'met mets mettre passe passer plonge plongee plonger descend descends descendre reste rester max maxi fond profondeur temps duree soit environ '
+  + 'm metre metres meters mn min minute minutes met mets mettre moi me prepare optimal ideal best passe passer plonge plongee plonger descend descends descendre reste rester max maxi fond profondeur temps duree soit environ '
   + 'epave tombant roche recif site wreck reef do jusqu maintenant alors finalement plutot prevois planifie calcule simule jarvis non oui ok '
   + 'at to for the of dive diving depth time bottom go set make plan is about with and then stay down').split(' '));
 
@@ -180,7 +190,7 @@ export function parseCommand(text, state = null) {
   // 6. Profondeur et temps absolus
   let unknownBefore = null;
   const checkBefore = (m) => {
-    const before = s.slice(0, m.index).match(/(\S+)\s?$/);
+    const before = s.slice(0, m.index).match(/([^\s-]+)\s?$/);
     if (before && !BEFORE_NUMBER.has(before[1])) unknownBefore ||= `${before[1]} ${m[0].trim()}`;
   };
   each(new RegExp(String.raw`\b(?:profondeur|depth|a|at)?\s?(\d{1,3})\s?${MET}\b`, 'g'),
@@ -221,6 +231,8 @@ export function parseCommand(text, state = null) {
   const ORDER = { set_bottom_gas: 0, remove_gas: 1, add_deco_gas: 1, set_dive: 2, set_gf: 2, set_runtime_limit: 2, set_ppo2: -1, set_last_stop: 2, set_surface_interval: 2, set_cylinder: 3, get_plan: 4 };
   const bottomMix = calls.find((c) => c.name === 'set_bottom_gas')?.args.mix;
   for (const c of calls) if (c.name === 'set_cylinder' && c.pending && bottomMix && c.args.gas === bottomMix) c.args.gas = 'bottom';
-  const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (ORDER[x.c.name] - ORDER[y.c.name]) || (x.i - y.i)).map((x) => x.c);
+  // « 25 minutes, rajoute 5 minutes » : la valeur d'abord, l'ajout ensuite, sinon l'ajout serait écrasé.
+  const rank = (c) => ORDER[c.name] + (c.args.add_time !== undefined || c.args.add_depth !== undefined ? 0.5 : 0);
+  const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (rank(x.c) - rank(y.c)) || (x.i - y.i)).map((x) => x.c);
   return { calls: sorted.map(({ name, args }) => ({ name, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) })), normalized: normalize(text).trim() };
 }

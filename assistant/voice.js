@@ -2,6 +2,8 @@
 // Les fichiers (~33 Mo) ne sont téléchargés qu'à la demande de l'utilisateur, puis vivent dans leur propre cache :
 // ils survivent aux mises à jour de l'app. Le son ne quitte jamais l'appareil et n'est pas enregistré.
 
+import { waitAfter, withoutEndWord } from './end-word.js';
+
 // Ce nom ne doit PAS commencer par « jarvis-dive-v » : le service worker efface ces caches à chaque version.
 export const VOICE_CACHE = 'jarvis-voix-1';
 export const FILES = [
@@ -11,7 +13,6 @@ export const FILES = [
 ];
 export const TOTAL_MB = Math.round(FILES.reduce((a, f) => a + f.bytes, 0) / 1048576);
 
-const SILENCE_MS = 2500;   // arrêt automatique après la dernière syllabe
 const NOTHING_MS = 8000;   // arrêt si rien n'est dit
 const MAX_MS = 45000;
 const IDLE_MS = 60000;     // libère la mémoire (~90 Mo) après une minute sans parler
@@ -180,11 +181,11 @@ export function listen({ onPartial, onEnd, onError }) {
     handler = (m) => {
       if (m.id !== undefined && m.id !== id) return; // réponse d'une écoute précédente
       if (m.type === 'error') fail(new Error(m.message));
-      else if (m.type === 'final') over(() => { clearTimeout(limit); onEnd(m.text); });
+      else if (m.type === 'final') over(() => { clearTimeout(limit); onEnd(withoutEndWord(m.text)); });
       else if (m.type === 'partial' && state === 'listening' && m.text !== last) {
         last = m.text;
         clearTimeout(quiet);
-        quiet = setTimeout(stop, SILENCE_MS);
+        quiet = setTimeout(stop, waitAfter(m.text));
         onPartial(m.text);
       }
     };

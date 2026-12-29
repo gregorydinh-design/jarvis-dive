@@ -1,6 +1,6 @@
 // JARVIS DIVE — Service worker : tout le planificateur fonctionne hors ligne.
 // Incrémenter VERSION à chaque déploiement pour forcer la mise à jour du cache.
-const VERSION = 'jarvis-dive-v1.4.0';
+const VERSION = 'jarvis-dive-v1.4.1';
 const LIB_CACHE = 'jarvis-dive-libs'; // bibliothèques externes versionnées (WebLLM) : conservées entre les mises à jour
 const LIB_HOSTS = ['esm.run', 'cdn.jsdelivr.net'];
 const ASSETS = [
@@ -25,6 +25,8 @@ const ASSETS = [
   'assistant/conversation.js',
   'assistant/llm-engine.js',
   'assistant/voice.js',
+  'assistant/safari-voice.js',
+  'assistant/end-word.js',
   'assistant/voice-worker.js',
   'assistant/voice-engine.js',
   'i18n.js',

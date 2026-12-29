@@ -8,6 +8,7 @@ import { applyToolCalls } from './assistant/commands.js';
 import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
+import { listenBrowser } from './assistant/safari-voice.js';
 import * as llm from './assistant/llm-engine.js';
 import * as voice from './assistant/voice.js';
 
@@ -636,7 +637,8 @@ async function converse(text, { voice = true } = {}) {
       isError = true;
     }
   }
-  if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
+  if (u.unfinished) { parts.push(t('unfinished', { text: said })); isError = true; }
+  else if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
   if (u.note) parts.push(u.note);
   const facts = u.facts.length ? u.facts : (u.calls.length && !isError ? [{ id: 'summary' }] : []);
   if (facts.length) {
@@ -719,31 +721,12 @@ function listenOffline() {
 }
 
 function listenSafari() {
-  rec = new SR();
-  rec.lang = lang === 'fr' ? 'fr-FR' : 'en-US';
-  rec.interimResults = true;
-  let finalText = '';
-  let heard = '';
-  rec.onresult = (ev) => {
-    let interim = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      if (ev.results[i].isFinal) finalText += ev.results[i][0].transcript;
-      else interim += ev.results[i][0].transcript;
-    }
-    heard = finalText || interim;
-    showLive(heard);
-  };
-  rec.onerror = (ev) => {
-    if (ev.error !== 'no-speech' && ev.error !== 'aborted') bubble('jarvis err', t('srError', { error: ev.error }));
-  };
-  rec.onend = () => {
-    const said = heard;
-    showLive('');
-    rec = null;
-    refreshTalkButton();
-    converse(said);
-  };
-  rec.start();
+  const done = () => { rec = null; showLive(''); refreshTalkButton(); };
+  rec = listenBrowser(SR, lang === 'fr' ? 'fr-FR' : 'en-US', {
+    onPartial: showLive,
+    onEnd: (text) => { done(); if (text) converse(text); else bubble('jarvis err', t('srNothing')); },
+    onError: (error) => { done(); bubble('jarvis err', t('srError', { error })); },
+  });
 }
 
 $('talk').addEventListener('click', () => {
