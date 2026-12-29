@@ -595,6 +595,7 @@ function speak(text) {
 // ---------- Parler à JARVIS ----------
 // Compréhension hybride (analyseur, puis LLM optionnel) → outils validés → moteur → réponse lue à voix haute.
 let convHistory = [];
+let pendingGuess = null; // correction de gaz proposée, valable pour la réponse suivante seulement
 
 function bubble(cls, text, meta = '') {
   const log = $('convLog');
@@ -610,7 +611,10 @@ async function converse(text, { voice = true } = {}) {
   bubble('me', said);
   const llmFn = llm.isLoaded() ? (messages) => llm.dialog(messages) : null;
   if (llmFn) $('cmdInput').placeholder = t('thinking');
-  const u = await interpret(said, getState(), convHistory, llmFn);
+  const guess = pendingGuess;
+  pendingGuess = null;
+  const u = await interpret(said, getState(), convHistory, llmFn, guess);
+  pendingGuess = u.suggest || null;
   $('cmdInput').placeholder = t('cmdPlaceholder');
   const parts = [];
   let isError = false;
@@ -625,7 +629,8 @@ async function converse(text, { voice = true } = {}) {
       isError = true;
     }
   }
-  if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
+  if (u.suggest) { parts.push(t('suggestGas', u.suggest)); isError = true; }
+  else if (u.rejected) { parts.push(t('rejected', { text: u.rejected })); isError = true; }
   if (u.note) parts.push(u.note);
   const facts = u.facts.length ? u.facts : (u.calls.length && !isError ? [{ id: 'summary' }] : []);
   if (facts.length) {

@@ -534,6 +534,46 @@ console.log('\n19. Sécurité : une phrase ambiguë ne modifie jamais le plan');
   check('LLM non consulté pour une phrase refusée', !called);
 }
 
+console.log('\n19b. Dictée mal transcrite (essai tinyASR du 29/12/2026)');
+{
+  const st = { depth: 40, bottomTime: 20, gfLow: 85, gfHigh: 85, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
+  const said = (q, s = st) => { const u = understand(q, s); if (u.rejected) throw new Error(`refusée : ${u.rejected}`); return applyToolCalls(s, u.calls).state; };
+  const refused = (q) => { const u = understand(q, st); return !!u.rejected && !u.calls.length; };
+  const desc = (x) => `${x.depth} ${x.bottomTime} ${x.gfLow}/${x.gfHigh} ${x.gases.map((g) => `${g.mix}@${g.switchDepth ?? '-'}`).join(' ')}`;
+
+  const raw = '40 mètres, 25 minutes, Nitrox 27. Itox47 à 12 mètres. Oxygène à 6 mètres. Raj 5 minutes. Rajoute 5 minutes. Gradient factor. 30, 85. 32 mètres ou 32.';
+  check('Transcription complète : refusée, aucune correction proposée', refused(raw) && !understand(raw, st).suggest);
+  for (const q of ['Itox47 à 12 mètres.', 'Itox 47 à 12 mètres', 'Raj 5 minutes.', 'Raj 5 minutes. Rajoute 5 minutes.', 'Raj de 5 minutes', 'oxyjeune à 6 mètres', '32 mètres ou 32.', 'gaz47 à 12 mètres']) {
+    check(`Refusée sans rien changer : « ${q} »`, refused(q), understand(q, st).rejected);
+  }
+  check('« Gradient factor. 30, 85. »', said('Gradient factor. 30, 85.').gfLow === 30 && said('Gradient factor. 30, 85.').gfHigh === 85);
+
+  const u = await interpret('Itox47 à 12 mètres. Oxygène à 6 mètres.', st);
+  check('« Itox47 » : Nitrox 47 proposé, rien d\'appliqué', u.suggest?.gas === 'Nitrox 47' && !u.calls.length);
+  const yes = await interpret('Oui.', st, [], null, u.suggest);
+  check('Après « oui » : Nitrox 47 à 12 m et O2 à 6 m', desc(applyToolCalls(st, yes.calls).state) === '40 20 85/85 Air@- EAN47@12 O2@6', desc(applyToolCalls(st, yes.calls).state));
+  check('Sans correction en attente, « oui » ne change rien', (await interpret('oui', st)).calls.length === 0);
+  const no = await interpret('non, 30 mètres', st, [], null, u.suggest);
+  check('Autre réponse que oui : correction abandonnée', desc(applyToolCalls(st, no.calls).state) === '30 20 85/85 Air@-');
+  check('Question de confirmation en français et en anglais', ['fr', 'en'].every((l) => makeT(l)('suggestGas', u.suggest).includes('Nitrox 47')));
+
+  check('« 40 mètres, 25 minutes, rajoute 5 minutes » = 30 min', said('40 mètres, 25 minutes, rajoute 5 minutes').bottomTime === 30);
+  check('« 25 minutes, enlève 5 minutes » = 20 min', said('25 minutes, enlève 5 minutes').bottomTime === 20);
+  check('« 40 mètres, 3 mètres de plus » = 43 m', said('40 mètres, 3 mètres de plus').depth === 43);
+  check('Plan complet bien transcrit', desc(said('40 mètres, 25 minutes, Nitrox 27. Nitrox 47 à 12 mètres. Oxygène à 6 mètres. Rajoute 5 minutes. Gradient factor 30, 85.')) === '40 30 30/85 EAN27@- EAN47@12 O2@6');
+
+  check('« Gradient factors trente quatre-vingt-cinq » = 30/85', desc(said('Gradient factors trente quatre-vingt-cinq')) === '40 20 30/85 Air@-');
+  check('« GF quatre-vingt-cinq » = 85/85', said('GF quatre-vingt-cinq', { ...st, gfLow: 30 }).gfLow === 85);
+  check('« quatre-vingt-dix minutes » = 90, « soixante-dix-sept minutes » = 77', said('quatre-vingt-dix minutes').bottomTime === 90 && said('soixante-dix-sept minutes').bottomTime === 77);
+  check('« nitrox trente-quatre, vingt-cinq minutes » reste 34 et 25', desc(said('nitrox trente-quatre, vingt-cinq minutes')) === '40 25 85/85 EAN34@-', desc(said('nitrox trente-quatre, vingt-cinq minutes')));
+
+  const plain = ['mets-moi 40 mètres et 25 minutes', 'épave à 40 mètres, 25 minutes', 'on descend à 40 mètres pendant 25 minutes', 'je voudrais 40 mètres pour 25 minutes', 'plongée de 25 minutes à 40 mètres',
+    'JARVIS, mets 40 mètres et 25 minutes', 'profondeur 40 mètres, temps fond 25 minutes', 'on reste environ 25 minutes à 40 mètres', 'let\'s go to 40 meters for 25 minutes'];
+  const bad = plain.filter((q) => refused(q) || desc(said(q)) !== '40 25 85/85 Air@-');
+  check('« temps max à 30 mètres », « temps optimal à 30 mètres » : profondeur prise en compte', ['quel est le temps fond max à 30 mètres', 'temps optimal à 30 mètres'].every((q) => said(q).depth === 30));
+  check('Phrases courantes toujours comprises', bad.length === 0, bad.join(' ; ') || `${plain.length} phrases`);
+}
+
 console.log('\n20. Sécurité : hypoxie et manque de gaz');
 {
   const c = (g, v) => ({ ...g, volume: v, startPressure: 200 });

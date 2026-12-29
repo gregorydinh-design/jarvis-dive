@@ -20,14 +20,18 @@ export function numbersWereSaid(calls, said) {
   }));
 }
 
+/** « oui », « oui c'est ça », « yes » : rien d'autre dans la phrase, sinon ce n'est pas une simple confirmation. */
+export const isYes = (said) => /^(?:oui|ouais|yes|yep|ok|d accord|c est ca|exact|exactement|confirme|je confirme|correct)(?: (?:oui|c est ca|exact|jarvis|merci|please))*$/.test(normalize(said).trim());
+
 /**
  * @param {string} said phrase du plongeur
  * @param {object} state état du formulaire (voir commands.js)
  * @param {Array} history derniers échanges [{ said, out }]
  * @param {Function|null} llmDialog async (messages) => texte JSON, ou null si pas de LLM
+ * @param {object|null} pending correction proposée à la phrase précédente ({ text }), appliquée si le plongeur dit oui
  */
-export async function interpret(said, state, history = [], llmDialog = null) {
-  const parsed = understand(said, state);
+export async function interpret(said, state, history = [], llmDialog = null, pending = null) {
+  const parsed = understand(pending && isYes(said) ? pending.text : said, state);
   // Phrase comprise à moitié ou ambiguë : rien n'est modifié, et le LLM n'a pas à deviner.
   if (parsed.rejected) return { ...parsed, note: '', source: 'parser', ms: 0 };
   if (parsed.calls.length || parsed.facts.length) return { ...parsed, note: '', source: 'parser', ms: 0 };

@@ -13,6 +13,11 @@ const TENS = { vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60,
 function wordsToNumbers(s) {
   // "quarante-cinq", "quarante cinq", "vingt et un", "dix-huit", "forty five"
   s = s.replace(/\b(dix)[\s-](sept|huit|neuf)\b/g, (_, a, b) => String(10 + UNITS[b]));
+  // « quatre-vingt-cinq » = 85, y compris dans « trente quatre-vingt-cinq » (30 puis 85). Sans trait d'union après
+  // une dizaine (« trente quatre vingt cinq »), on ne peut pas trancher : la lecture habituelle (34, 25) est gardée.
+  s = s.replace(/\b(soixante)[\s-](1[789])\b/g, (_, t, u) => String(60 + +u));
+  s = s.replace(new RegExp(`(?<!-)\\bquatre(?:-vingts?|(?<!\\b(?:${Object.keys(TENS).join('|')}) quatre) vingts?)(?:[\\s-](1[789]|${Object.keys(UNITS).join('|')}))?\\b`, 'g'),
+    (_, u) => String(80 + (u === undefined ? 0 : UNITS[u] ?? +u)));
   s = s.replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})(?:[\\s-]et[\\s-]|[\\s-])(${Object.keys(UNITS).join('|')})\\b`, 'g'),
     (_, t, u) => String(TENS[t] + UNITS[u]));
   s = s.replace(new RegExp(`\\b(${Object.keys(TENS).join('|')})\\b`, 'g'), (_, t) => String(TENS[t]));
@@ -48,6 +53,54 @@ const TOPIC = String.raw`(?:paliers?|stops?|surface|intervalle?|vitesse|speed|ra
 const OTHER_TOPIC = new RegExp(String.raw`\b${TOPIC}\b[^0-9]{0,30}\d+(?:\s?(?:${MET}|${MIN}))?\b|\b\d+\s?(?:${MET}|${MIN})\s(?:(?:de|du|d|des|au|aux|en|a|la|le|l|of|at|for|the)\s)*${TOPIC}\b`);
 const MAX_TIME = /\b(?:temps (?:fond )?(?:max(?:imum|i)?|optimal)|combien de temps (?:je peux|on peut|peut on|puis je)|rester combien|max(?:imum)? bottom time|how long can (?:i|we)|sans palier|no stop|no deco)\b/;
 
+// Mots admis juste avant une profondeur ou un temps. Tout autre mot est peut-être un ordre mal transcrit
+// (« raj 5 minutes » pour « rajoute », « itox » pour « nitrox ») : la phrase est alors refusée.
+const LINK_WORDS = new Set(`a au aux de du d des la le l les un une en et pour pendant sur vers dans avec est sera environ peu pres jusqu jusque
+  at to for of in on the and is about around an`.split(/\s+/));
+const KNOWN_WORDS = new Set(`m metre metres meter meters min mins mn minute minutes
+  profondeur prof max maxi maximum temps duree fond plongee plonge plonges plonger plongeons descend descends descendre descendons descente
+  reste restes rester restons va vais vas aller allons part pars partir partons fais fait faire fera faisons mets met mettre mettons
+  passe passer passons regle regler change changer plan planifie planifier prevois prevoir prevu calcule calculer simule veux voudrais
+  souhaite aimerais moi on je tu nous vous ca ce c epave tombant site recif grotte jarvis bonjour salut ok oui non alors donc puis ensuite mais
+  plutot finalement total sous eau
+  depth bottom time dive diving stay staying go going down descend set change plan make want i we it let s wreck reef deep please hello yes no
+  then but actually instead rather do me
+  optimal ideal best`.split(/\s+/));
+
+/** Morceau « mot inconnu + nombre » à refuser, ou null. Un double espace marque un morceau déjà compris. */
+function unknownBeforeNumber(s) {
+  const glued = s.match(/\b[a-z]+\d{2,3}\b(?: (?:a|at) \d{1,3}(?: (?:metres?|meters?|m)\b)?)?/);
+  if (glued) return glued[0];
+  for (const m of s.matchAll(new RegExp(String.raw`\b\d{1,3}\s?(?:${MET}|${MIN})\b`, 'g'))) {
+    const before = s.slice(0, m.index).split(/ {2,}/).pop().trim().split(/[ -]/).filter(Boolean);
+    let k = before.length - 1;
+    while (k >= 0 && LINK_WORDS.has(before[k])) k--;
+    if (k >= 0 && !/^\d/.test(before[k]) && !KNOWN_WORDS.has(before[k])) return [...before.slice(k), m[0]].join(' ');
+  }
+  return null;
+}
+
+function editDistance(a, b) {
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/** « itox47 » ressemble à « nitrox 47 » : renvoie la phrase corrigée, à faire confirmer. Jamais appliquée d'office. */
+function guessNitrox(s) {
+  const gases = [];
+  const text = s.replace(/\b([a-z]{3,9})\s?(\d{2})\b(?!\s?(?:metres?|meters?|m|minutes?|mins?|mn|bars?|b|litres?|liters?|l)\b)/g, (all, word, o2) => {
+    if (word === 'nitrox' || +o2 < 21 || LINK_WORDS.has(word) || KNOWN_WORDS.has(word) || editDistance(word, 'nitrox') > 2) return all;
+    gases.push({ heard: all, gas: `Nitrox ${o2}` });
+    return `nitrox ${o2}`;
+  });
+  return gases.length ? { text: text.trim(), heard: gases.map((g) => g.heard).join(', '), gas: gases.map((g) => g.gas).join(', ') } : null;
+}
+
 const o2Of = (mix) => (mix === 'O2' ? 100 : mix === 'Air' ? 21 : parseInt(mix.replace(/^(EAN|TX)/, ''), 10));
 
 function gasFrom(m, offset = 1) {
@@ -61,7 +114,8 @@ function gasFrom(m, offset = 1) {
 /**
  * @param {string} text phrase dictée
  * @param {object} state état courant (pour savoir quel gaz est au fond)
- * @returns {{ calls: Array<{name, args}>, normalized: string, rejected?: string }}
+ * @returns {{ calls: Array<{name, args}>, normalized: string, rejected?: string, suggest?: {text, heard, gas} }}
+ *   suggest : phrase corrigée à faire confirmer (« itox47 » → « nitrox 47 »), avec rejected.
  *   rejected : morceau de phrase non compris. Dans ce cas calls est vide : une phrase comprise à moitié
  *   n'est jamais appliquée, sinon le plan affiché ne serait pas celui que le plongeur croit avoir dicté.
  */
@@ -71,6 +125,13 @@ export function parseCommand(text, state = null) {
   const reject = (part) => ({ calls: [], normalized: normalize(text).trim(), rejected: part.replace(/\s+/g, ' ').trim() });
   const blank = (m) => { s = s.replace(m, ' '.repeat(m.length)); };
   const each = (re, fn) => { for (const m of [...s.matchAll(re)]) { fn(m); blank(m[0]); } };
+
+  // Gaz mal transcrit : on propose la correction seulement si elle rend toute la phrase claire
+  const guess = guessNitrox(s);
+  if (guess) {
+    const fixed = parseCommand(guess.text, state);
+    return { ...reject(guess.heard), ...(fixed.calls.length ? { suggest: guess } : {}) };
+  }
 
   // 0. Réglages qui contiennent des mètres ou des minutes sans parler de la profondeur ni du temps fond
   each(/\b(?:derniers? paliers?|last stop)\s(?:(?:a|de|en|at|to|sur|est|is)\s)*(\d{1,3})\s?(?:metres?|meters?|m)?\b/g,
@@ -168,6 +229,9 @@ export function parseCommand(text, state = null) {
   const ask = s.match(/\b(?:combien|quel(?:le)?s?|pourquoi|comment|how|what|which|why)\b.*/);
   if (ask && !MAX_TIME.test(s) && new RegExp(String.raw`\d\s?(?:${MET}|${MIN})\b`).test(ask[0])) return reject(ask[0]);
 
+  const unknown = unknownBeforeNumber(s);
+  if (unknown) return reject(unknown);
+
   // 6. Profondeur et temps absolus
   each(new RegExp(String.raw`\b(?:profondeur|depth|a|at)?\s?(\d{1,3})\s?${MET}\b`, 'g'),
     (m) => calls.push({ name: 'set_dive', args: { depth: +m[1] } }));
@@ -206,6 +270,8 @@ export function parseCommand(text, state = null) {
   const ORDER = { set_bottom_gas: 0, remove_gas: 1, add_deco_gas: 1, set_dive: 2, set_gf: 2, set_runtime_limit: 2, set_ppo2: -1, set_last_stop: 2, set_surface_interval: 2, set_cylinder: 3, get_plan: 4 };
   const bottomMix = calls.find((c) => c.name === 'set_bottom_gas')?.args.mix;
   for (const c of calls) if (c.name === 'set_cylinder' && c.pending && bottomMix && c.args.gas === bottomMix) c.args.gas = 'bottom';
-  const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (ORDER[x.c.name] - ORDER[y.c.name]) || (x.i - y.i)).map((x) => x.c);
+  // « 25 minutes, rajoute 5 minutes » : la valeur d'abord, l'ajout ensuite, sinon l'ajout serait écrasé.
+  const rank = (c) => ORDER[c.name] + (c.args.add_time !== undefined || c.args.add_depth !== undefined ? 0.5 : 0);
+  const sorted = calls.map((c, i) => ({ c, i })).sort((x, y) => (rank(x.c) - rank(y.c)) || (x.i - y.i)).map((x) => x.c);
   return { calls: sorted.map(({ name, args }) => ({ name, args: Object.fromEntries(Object.entries(args).filter(([, v]) => v !== undefined)) })), normalized: normalize(text).trim() };
 }
