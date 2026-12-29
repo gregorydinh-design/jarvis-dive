@@ -51,6 +51,10 @@
         <button id="cmdVoice" type="button" class="icon-btn" aria-pressed="true">🔊</button>
         <button id="llmBtn" type="button" class="ghost llm-btn" aria-expanded="false" aria-controls="llmPanel">🧠 LLM</button>
       </div>
+      <div id="offlineVoice" class="llm-panel">
+        <p id="voiceInfo" class="meta" aria-live="polite"></p>
+        <button id="voiceInstall" type="button" class="ghost"></button>
+      </div>
       <div id="llmPanel" class="llm-panel" hidden>
         <p class="meta" data-i18n="llmHint">Optionnel. L'analyseur intégré comprend déjà les commandes et questions courantes. Le LLM prend le relais pour les phrases très libres. Il ne donne jamais de chiffre : les réponses viennent du moteur.</p>
         <div class="llm-row">

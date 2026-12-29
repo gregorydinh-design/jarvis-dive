@@ -50,6 +50,10 @@ npm test
 
 Les tests couvrent la physique tissulaire (Schreiner vs intégration numérique, saturation, demi-périodes), les gaz (MOD, END), la toxicité O2, l'absence de violation de plafond sur chaque plan, et un cas de référence de Subsurface (`tests/testplan.cpp`, `testMetric` : TX15/45, 79 m, 30 min, GF 100/100, EAN36 + O2 → 109 min). Résultat JARVIS DIVE : 109.0 min.
 
+### Voix hors ligne (option)
+
+Le bouton « Installer la voix hors ligne » télécharge [TinyASR](https://github.com/dkaraush/tinyasr) (français, 33 Mo) une seule fois. La reconnaissance tourne ensuite sur l'appareil, sans réseau. Sans cette option, le bouton Parler utilise Safari. Détails et licences : `voice/README.md`.
+
 ### Dictée incertaine
 
 Si une phrase contient un nombre que l'analyseur ne sait pas expliquer (« xyz47 à 12 mètres », « raj 5 minutes »), ou deux profondeurs différentes, JARVIS n'applique rien et fait répéter. Le LLM n'est pas consulté dans ce cas.

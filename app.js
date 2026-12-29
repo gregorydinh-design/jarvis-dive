@@ -9,6 +9,7 @@ import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
 import * as llm from './assistant/llm-engine.js';
+import * as voice from './assistant/voice.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = 'jarvis-dive:v3';
@@ -138,7 +139,7 @@ function applyLang() {
   document.querySelectorAll('[data-i18n-aria]').forEach((el) => el.setAttribute('aria-label', t(el.dataset.i18nAria)));
   document.querySelectorAll('[data-i18n-placeholder]').forEach((el) => el.setAttribute('placeholder', t(el.dataset.i18nPlaceholder)));
   refreshVoiceButton();
-  if (typeof refreshTalkButton === 'function') { refreshTalkButton(); refreshLlmPanel(); }
+  if (typeof refreshTalkButton === 'function') { refreshTalkButton(); refreshVoicePanel(); refreshLlmPanel(); }
   applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
   document.querySelectorAll('.lang button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
   refreshRoles();
@@ -641,19 +642,59 @@ $('cmdVoice').addEventListener('click', () => {
   refreshVoiceButton();
 });
 
-// Bouton « Parler » : reconnaissance vocale de Safari si disponible, sinon micro du clavier.
+// Bouton « Parler » : voix hors ligne (TinyASR, français) si elle est installée, sinon reconnaissance de Safari,
+// sinon micro du clavier.
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null;
+let rec = null; // { stop() } pendant une écoute
+let voiceInstalled = false;
+let voiceBusy = false; // installation en cours
+const useOfflineVoice = () => voiceInstalled && lang === 'fr';
+
 function refreshTalkButton() {
   const label = $('talkLabel');
-  if (!SR) { $('talk').disabled = true; label.textContent = t('talkUnavailable'); return; }
-  label.textContent = rec ? t('talkListening') : t('talkBtn');
+  const usable = useOfflineVoice() || !!SR;
+  $('talk').disabled = !usable;
+  label.textContent = !usable ? t('talkUnavailable') : rec ? t(rec.opening ? 'talkOpening' : 'talkListening') : t('talkBtn');
   $('talk').classList.toggle('on', !!rec);
 }
-$('talk').addEventListener('click', () => {
-  if (!SR) return;
-  if (rec) { rec.stop(); return; }
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel(); // coupe JARVIS et débloque la voix (geste)
+
+function refreshVoicePanel(info = null) {
+  const supported = voice.isSupported();
+  $('offlineVoice').hidden = lang !== 'fr';
+  $('voiceInstall').disabled = !supported || voiceBusy;
+  $('voiceInstall').textContent = t(voiceInstalled ? 'voiceRemove' : 'voiceInstall', { mb: voice.TOTAL_MB });
+  $('voiceInfo').textContent = info ?? t(!supported ? 'voiceUnsupported' : voiceInstalled ? 'voiceReady' : 'voiceNotInstalled');
+}
+$('voiceInstall').addEventListener('click', async () => {
+  if (rec || voiceBusy) return;
+  voiceBusy = true;
+  let info = null;
+  try {
+    if (voiceInstalled) await voice.uninstall();
+    else {
+      refreshVoicePanel(t('voiceProgress', { pct: 0 }));
+      const kept = await voice.install((p) => { $('voiceInfo').textContent = t('voiceProgress', { pct: Math.floor(p * 100) }); });
+      info = t(kept ? 'voiceReady' : 'voiceReadyNotKept');
+    }
+  } catch (e) { info = t('voiceFailed', { error: e.message }); }
+  voiceBusy = false;
+  voiceInstalled = await voice.isInstalled();
+  refreshVoicePanel(info);
+  refreshTalkButton();
+});
+voice.isInstalled().then((ok) => { voiceInstalled = ok; refreshVoicePanel(); refreshTalkButton(); });
+
+function listenOffline() {
+  const done = () => { rec = null; $('cmdInput').value = ''; refreshTalkButton(); };
+  rec = voice.listen({
+    onPartial: (text) => { if (rec) rec.opening = false; $('cmdInput').value = text; refreshTalkButton(); },
+    onEnd: (text) => { done(); if (text) converse(text); else bubble('jarvis err', t('voiceNothing')); },
+    onError: (e) => { done(); bubble('jarvis err', t('voiceError', { error: e.name === 'NotAllowedError' ? t('voiceDenied') : e.message })); },
+  });
+  rec.opening = true;
+}
+
+function listenSafari() {
   rec = new SR();
   rec.lang = lang === 'fr' ? 'fr-FR' : 'en-US';
   rec.interimResults = true;
@@ -677,6 +718,13 @@ $('talk').addEventListener('click', () => {
     converse(said);
   };
   rec.start();
+}
+
+$('talk').addEventListener('click', () => {
+  if (rec) { rec.stop(); return; }
+  if (!useOfflineVoice() && !SR) return;
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel(); // coupe JARVIS et débloque la voix (geste)
+  if (useOfflineVoice()) listenOffline(); else listenSafari();
   refreshTalkButton();
 });
 

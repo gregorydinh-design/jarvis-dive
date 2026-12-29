@@ -473,5 +473,23 @@ console.log('\n18. Dictée réelle (transcriptions de reconnaissance vocale)');
   check('Les phrases correctes passent toujours', wrong.length === 0, wrong.map((q) => `${q} → ${u(q).doubts.join('|')}`).join(' ; '));
 }
 
+console.log('\n19. Voix hors ligne');
+{
+  const { FILES, VOICE_CACHE } = await import('../assistant/voice.js');
+  const { createHash } = await import('node:crypto');
+  const { gunzipSync } = await import('node:zlib');
+  const raw = Object.fromEntries(FILES.map((f) => [f.key, readFileSync(new URL(`../${f.path}`, import.meta.url))]));
+  check('Taille et empreinte des fichiers', FILES.every((f) => raw[f.key].length === f.bytes && createHash('sha256').update(raw[f.key]).digest('hex') === f.sha256));
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  check('Une mise à jour de l\'app n\'efface pas la voix', !VOICE_CACHE.startsWith('jarvis-dive-v') && sw.includes("url.pathname.includes('/voice/')"));
+  const missing = readdirSync(new URL('../assistant/', import.meta.url)).filter((f) => !sw.includes(`'assistant/${f}'`));
+  check('Tous les modules de l\'assistant sont en cache hors ligne', missing.length === 0, missing.join(', '));
+  const { VoiceEngine } = await import('../assistant/voice-engine.js');
+  const e = new VoiceEngine({ wasm: raw.wasm, model: new Uint8Array(gunzipSync(raw.model)), vad: new Uint8Array(gunzipSync(raw.vad)) });
+  e.start();
+  for (let i = 0; i < 50; i++) e.push(new Float32Array(640));
+  check('Le moteur vocal se charge ; silence = aucun texte', e.finish() === '');
+}
+
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);
 process.exit(failed ? 1 : 0);
