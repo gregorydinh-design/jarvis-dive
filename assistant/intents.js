@@ -34,7 +34,7 @@ export function parseQuestion(text) {
     if (/\b(fond|bottom|principal|dos)\b/.test(s)) { add('gas_bottom'); add('min_gas'); } else add('gas_all');
   }
   if (/\b(gaz mini|gas mini|minimum gas|rock bottom|demi tour|turn pressure)\b/.test(s)) add('min_gas');
-  if (/\b(temps (?:fond )?max(?:imum|i)?|combien de temps (?:je peux|on peut) rester|rester combien|max(?:imum)? bottom time|how long can (?:i|we) stay)\b/.test(s)) add('max_bottom');
+  if (/\b(temps (?:de )?(?:fond )?(?:max(?:imum|i)?|optimal|ideal)|combien de temps (?:je peux|on peut) rester|rester combien|(?:max(?:imum)?|optimal|best) bottom time|how long can (?:i|we) stay)\b/.test(s)) add('max_bottom');
   if (/\b(plus long|longest)\b/.test(s)) add('longest_stop');
   if (/\b(premier palier|first stop)\b/.test(s)) add('first_stop');
   else if (/\b(paliers|stops|deco)\b/.test(s) && !f.some((x) => x.id === 'lost_gas')) add('stops');

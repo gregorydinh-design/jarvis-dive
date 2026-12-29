@@ -6,7 +6,8 @@ PWA de planification de plongée technique, hors ligne, pour iPhone.
 - **Gaz** : OC multi-gaz avec switch libre (chaque gaz de déco est pris à la profondeur que vous choisissez).
 - **Blocs** : volume et pression de départ par gaz (200 bar par défaut), pression restante affichée sur chaque gaz, alerte rouge sous 50 bar (réglable).
 - **Gaz minimum** : gaz nécessaire pour remonter à 2 plongeurs, SAC fond × 2, 1 min de résolution au fond, jusqu'au premier switch.
-- **Runtime max (DP)** : heure de sortie imposée par le directeur de plongée ; alerte si dépassée, et temps fond maximum calculé (limité par le runtime ou par le gaz).
+- **Runtime max (DP)** : heure de sortie imposée par le directeur de plongée ; alerte si dépassée.
+- **Temps de fond optimal** : le plus long temps fond qui respecte toutes les limites (réserve, gaz minimum, perte d'un gaz de déco, CNS 80 %, 300 OTU, ppO2, runtime du DP, durée de paliers maximale si elle est choisie), avec la limite atteinte en premier et un bouton pour l'appliquer.
 - **Plans de secours** : +5 min, +3 m, +3 m +5 min, et perte de chaque gaz de déco.
 - **Plongée successive** : la plongée en cours devient la n°1 ; tissus, CNS (demi-vie 90 min) et OTU sont reportés après l'intervalle de surface.
 - **Parler à JARVIS** : bouton 🎙 (reconnaissance vocale de Safari) ou micro du clavier. Commandes (« 40 mètres 25 minutes EAN27, EAN47 à 12, oxygène à 6 », « rajoute 5 minutes », « bloc fond bi 12 ») et questions (« mon gaz fond tient ? », « et si je perds l'oxy ? », « et avec 10 minutes de plus ? »). Réponses lues à voix haute, **chiffres toujours calculés par le moteur**. Lien `?cmd=` pour Raccourcis / Siri.
@@ -68,6 +69,8 @@ engine/planner.js  Planificateur multi-gaz
 engine/verify.js    Vérificateur indépendant : rejoue chaque plan et refuse tout écart
 engine/errors.js   Codes d'erreur traduisibles
 engine/scenarios.js  Plans de secours, perte de gaz, plongées successives
+engine/optimal.js    Temps de fond optimal
+assistant/optimal-text.js  Phrase du temps de fond optimal (écran et voix)
 assistant/commands.js  Outils de pilotage du plan (schéma OpenAI, validation)
 assistant/parser.js    Phrases FR/EN → appels d'outils, hors ligne
 assistant/summary.js   Résumé texte / vocal du plan

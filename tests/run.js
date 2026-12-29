@@ -5,12 +5,14 @@ import { cnsLimit } from '../engine/oxygen.js';
 import { planDive, DEFAULTS } from '../engine/planner.js';
 import { verifyPlan } from '../engine/verify.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { contingencyPlans, withPreviousDive, surfaceInterval, cnsAfterInterval, maxBottomTime } from '../engine/scenarios.js';
+import { contingencyPlans, withPreviousDive, surfaceInterval, cnsAfterInterval } from '../engine/scenarios.js';
+import { optimalBottomTime, OPTIMAL_LIMITS } from '../engine/optimal.js';
 import { applyToolCalls, applyToolCall, TOOLS } from '../assistant/commands.js';
 import { parseCommand } from '../assistant/parser.js';
 import { interpret } from '../assistant/conversation.js';
 import { understand } from '../assistant/intents.js';
 import { renderFacts } from '../assistant/facts.js';
+import { optimalText } from '../assistant/optimal-text.js';
 import { readDialog } from '../assistant/llm.js';
 import { makeT } from '../i18n.js';
 
@@ -305,11 +307,11 @@ console.log('\n14. Runtime max imposé par le DP');
   const c = (g, v, b = 200) => ({ ...g, volume: v, startPressure: b });
   const input = { depth: 30, bottomTime: 45, gfLow: 85, gfHigh: 85, runtimeLimit: 45, gases: [c(parseGas('EAN32'), 24, 230), c(parseGas('EAN50', 21), 11), c(parseGas('O2', 6), 7)] };
   check('Alerte si le runtime dépasse la limite', planDive(input).warnings.some((w) => w.code === 'RUNTIME_LIMIT'));
-  const m = maxBottomTime(input);
-  check('Temps fond max respecte la limite, pas une minute de plus', planDive({ ...input, bottomTime: m.max }).runtime <= 45 && planDive({ ...input, bottomTime: m.max + 1 }).runtime > 45, `${m.max} min, limité par ${m.limitedBy}`);
+  const m = optimalBottomTime(input);
+  check('Temps fond max respecte la limite, pas une minute de plus', planDive({ ...input, bottomTime: m.max }).runtime <= 45 && planDive({ ...input, bottomTime: m.max + 1 }).runtime > 45, `${m.max} min, limité par ${m.limits[0].code}`);
   check('Pas d\'alerte au temps fond max', !planDive({ ...input, bottomTime: m.max }).warnings.some((w) => w.code === 'RUNTIME_LIMIT'));
-  const g = maxBottomTime({ depth: 40, bottomTime: 20, gases: [c(parseGas('Air'), 12)] });
-  check('Sans limite DP : limité par le gaz', g.limitedBy === 'gas' && !planDive({ depth: 40, bottomTime: g.max, gases: [c(parseGas('Air'), 12)] }).warnings.some((w) => w.code === 'MIN_GAS' || w.code === 'RESERVE'), `${g.max} min`);
+  const g = optimalBottomTime({ depth: 40, bottomTime: 20, gases: [c(parseGas('Air'), 12)] });
+  check('Sans limite DP : limité par le gaz', ['MIN_GAS', 'RESERVE'].includes(g.limits[0].code) && !planDive({ depth: 40, bottomTime: g.max, gases: [c(parseGas('Air'), 12)] }).warnings.some((w) => w.code === 'MIN_GAS' || w.code === 'RESERVE'), `${g.max} min`);
   const st0 = { depth: 30, bottomTime: 45, gfLow: 85, gfHigh: 85, runtimeLimit: null, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
   const said = (q) => applyToolCalls(st0, parseCommand(q, st0).calls).state;
   check('« retour bateau à 45 minutes » = limite, pas le temps fond', (() => { const x = said('retour bateau à 45 minutes'); return x.runtimeLimit === 45 && x.bottomTime === 45; })());
@@ -489,6 +491,56 @@ console.log('\n18. Comparaison avec Subsurface 6.0.5873 (relevés du 29/12/2026)
     { depth: 50, bottomTime: 25, gfLow: 30, gfHigh: 70, gases: [parseGas('Air'), parseGas('EAN50', 21), O2] },
     { subsurface: '24:1 21:1 18:1 15:3 12:4 9:5 6:16', runtime: 61, jarvis: '21:1 18:1 15:2 12:3 9:5 6:15' });
   check('GF 30/70 : JARVIS plus court de 4 min au plus (interpolation des GF)', diff <= 0 && diff >= -4, `écart ${diff.toFixed(1)} min`);
+}
+
+console.log('\n19. Temps de fond optimal');
+{
+  const c = (g, v, b = 200) => ({ ...g, volume: v, startPressure: b });
+  const EAN27 = parseGas('EAN27'), EAN47 = parseGas('EAN47', 12), O2 = parseGas('O2', 6);
+  const real = { depth: 40, lastStop: 6, gases: [c(EAN27, 24, 230), c(EAN47, 11), c(O2, 7)] };
+  const codes = (o) => o.limits.map((l) => l.code).join();
+  // Contrôle indépendant de optimal.js : tout est relu dans le plan.
+  const safe = (input, time) => {
+    const p = planDive({ ...input, bottomTime: time });
+    const lost = input.gases.slice(1).every((_, k) => planDive({ ...input, bottomTime: time, gases: input.gases.filter((__, j) => j !== k + 1) }).gases.every((g) => g.endPressure >= 0));
+    return p.minGas.ok && p.gases.every((g) => g.endPressure >= 50) && p.cns <= 80 && p.otu <= 300 && lost
+      && !(p.runtime > (input.runtimeLimit || Infinity)) && !(p.decoTime > (input.decoLimit || Infinity));
+  };
+  const cases = [
+    ['Air 40 m, 12 L', { depth: 40, gases: [c(parseGas('Air'), 12)] }, 'MIN_GAS'],
+    ['Air 20 m, 15 L', { depth: 20, gases: [c(parseGas('Air'), 15)] }, 'RESERVE'],
+    ['Cas réel, bi 12 à 200 bar', { ...real, gases: [c(EAN27, 24), c(EAN47, 7), c(O2, 7)] }, 'RESERVE'],
+    ['Cas réel, bi 12 à 230 bar', real, 'CNS'],
+    ['Cas réel, 10 min de paliers au plus', { ...real, decoLimit: 10 }, 'DECO'],
+    ['Cas réel, sortie à 40 min', { ...real, runtimeLimit: 40 }, 'RUNTIME'],
+    ['Perte de l\'oxygène, petit bloc EAN47', { ...real, gases: [c(EAN27, 40, 230), c(EAN47, 3), c(O2, 7)] }, 'LOST_GAS'],
+  ];
+  for (const [name, input, code] of cases) {
+    const o = optimalBottomTime(input);
+    let allBefore = o.max !== null;
+    for (let x = 3; x <= o.max; x++) if (!safe(input, x)) allBefore = false;
+    check(`${name} : sûr jusqu'à l'optimum, refusé une minute après`, allBefore && !safe(input, o.max + 1), `${o.max} min`);
+    check(`${name} : limite annoncée`, codes(o).split(',').includes(code), codes(o));
+  }
+  check('Le temps fond saisi ne change pas le résultat', optimalBottomTime({ ...real, bottomTime: NaN }).max === optimalBottomTime({ ...real, bottomTime: 90 }).max);
+  const ns = optimalBottomTime(real).noStop;
+  check('Temps sans palier obligatoire', planDive({ ...real, gases: [real.gases[0]], bottomTime: ns }).stops.length === 0 && planDive({ ...real, gases: [real.gases[0]], bottomTime: ns + 1 }).stops.length > 0, `${ns} min`);
+  check('ppO2 trop haute : aucun temps proposé', (() => { const o = optimalBottomTime({ depth: 40, gases: [c(parseGas('EAN40'), 24)] }); return o.status === 'blocked' && o.max === null; })());
+  check('Bloc non renseigné : aucun temps proposé', ['', NaN, undefined, 0].every((v) => { const o = optimalBottomTime({ depth: 40, gases: [{ ...parseGas('Air'), volume: v, startPressure: 200 }] }); return o.status === 'no_cylinder' && o.max === null; }));
+  check('Bloc bien trop petit : aucun temps proposé', (() => { const o = optimalBottomTime({ depth: 40, gases: [c(parseGas('Air'), 5)] }); return o.status === 'none' && o.max === null && o.limits.length > 0; })());
+  check('Aucune limite atteinte : plafond signalé', (() => { const o = optimalBottomTime({ depth: 6, gases: [c(parseGas('Air'), 100)] }); return o.status === 'capped' && o.max === OPTIMAL_LIMITS.upTo; })());
+  check('Entrée invalide : erreur, pas de résultat', [{ depth: NaN }, { depth: 0 }, { descentRate: NaN }, { descentRate: 0 }, { reservePressure: NaN }, { gfLow: NaN }].every((x) => { try { optimalBottomTime({ ...real, ...x }); return false; } catch (e) { return !!e.code; } }));
+  const second = withPreviousDive(real, { ...real, bottomTime: 25 }, 60).input;
+  check('Plongée successive : temps plus court', optimalBottomTime(second).max < optimalBottomTime(real).max, `${optimalBottomTime(second).max} min`);
+  // Phrases : chaque cas, dans les deux langues, sans clé ni paramètre manquant
+  const all = [...cases.map((x) => x[1]), { depth: 40, gases: [c(parseGas('EAN40'), 24)] }, { depth: 40, gases: [parseGas('Air')] }, { depth: 40, gases: [c(parseGas('Air'), 5)] }, { depth: 6, gases: [c(parseGas('Air'), 100)] }];
+  for (const l of ['fr', 'en']) {
+    const txt = all.map((x) => optimalText(optimalBottomTime(x), 100, makeT(l)));
+    check(`Phrases complètes (${l})`, txt.every((x) => x.length > 20 && !/o_|w_|NaN|undefined|null|\{| ,|  /.test(x)), txt[3]);
+  }
+  const st0 = { depth: 40, bottomTime: 20, gfLow: 85, gfHigh: 85, gases: [{ mix: 'Air', switchDepth: null, volume: 12, startPressure: 200 }] };
+  const ids = (q) => understand(q, st0).facts.map((f) => f.id).join();
+  check('« quel est le temps de fond optimal ? »', ids('quel est le temps de fond optimal ?') === 'max_bottom' && ids('temps fond optimal') === 'max_bottom' && ids('best bottom time') === 'max_bottom');
 }
 
 console.log(`\n${passed} réussis, ${failed} échoué(s)\n`);

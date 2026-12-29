@@ -155,7 +155,7 @@ facts = informations à annoncer :
 - plus_time {minutes} : « et si je reste N minutes de plus ? » (question, sans modifier le plan)
 - plus_depth {meters} : « et si je descends N mètres plus bas ? »
 - lost_gas {gas} : « et si je perds tel gaz ? »
-- max_bottom : temps fond maximum (limite du DP, gaz)
+- max_bottom : temps de fond optimal, le plus long en sécurité (gaz, oxygène, déco, limite du DP)
 
 note = phrase courte SANS AUCUN CHIFFRE (salutation, ou "je n'ai pas compris"), sinon "".
 Après une modification du plan, ajoute toujours le fait "summary".

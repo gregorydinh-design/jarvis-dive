@@ -2,19 +2,21 @@
 import { planDive } from './engine/planner.js';
 import { parseGas, defaultSwitchDepth, mod } from './engine/gases.js';
 import { createEnvironment } from './engine/zhl16c.js';
-import { contingencyPlans, withPreviousDive, maxBottomTime } from './engine/scenarios.js';
+import { contingencyPlans, withPreviousDive } from './engine/scenarios.js';
+import { optimalBottomTime, OPTIMAL_LIMITS } from './engine/optimal.js';
 import { detectLang, saveLang, makeT } from './i18n.js';
 import { applyToolCalls } from './assistant/commands.js';
 import { planSummary } from './assistant/summary.js';
 import { interpret } from './assistant/conversation.js';
 import { renderFacts } from './assistant/facts.js';
+import { optimalText } from './assistant/optimal-text.js';
 import * as llm from './assistant/llm-engine.js';
 
 const $ = (id) => document.getElementById(id);
 const STORE_KEY = 'jarvis-dive:v3';
 const NUM_FIELDS = ['depth', 'bottomTime', 'gfLow', 'gfHigh', 'descentRate', 'ascentRate', 'lastStop',
   'switchStopMin', 'ppO2Bottom', 'ppO2Deco', 'waterDensity', 'sacBottom', 'sacDeco',
-  'reservePressure', 'minGasDivers', 'minGasStressFactor', 'minGasProblemMin', 'surfaceInterval', 'runtimeLimit'];
+  'reservePressure', 'minGasDivers', 'minGasStressFactor', 'minGasProblemMin', 'surfaceInterval', 'runtimeLimit', 'decoLimit'];
 const CYL_BOTTOM = { vol: 12, bar: 200 };
 const CYL_DECO = { vol: 7, bar: 200 };
 const DEFAULT_GASES = [{ mix: 'Air', depth: '', ...CYL_BOTTOM }];
@@ -405,14 +407,24 @@ function contingencyTable(cfg) {
   return `<table><thead><tr><th>${t('scenario')}</th><th class="num">${t('tts').replace(' min', '')}</th><th class="num">Runtime</th><th class="num">${t('minLeft')}</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
-function maxBottomLine(cfg) {
-  const m = maxBottomTime(cfg);
-  if (m.max == null) return '';
-  const over = cfg.bottomTime > m.max;
-  let html = cfg.runtimeLimit > 0 ? t('maxBottomRuntime', { limit: cfg.runtimeLimit, mb: m.max }) : t('maxBottomGas', { mb: m.max });
-  if (cfg.runtimeLimit > 0 && m.limitedBy === 'runtime' && m.byGas != null) html += esc(t('maxBottomBoth', { gas: m.byGas }));
-  if (cfg.runtimeLimit > 0 && m.limitedBy === 'gas') html += esc(t('maxBottomGasFirst'));
-  return `<p class="mingas ${over ? 'low' : ''}">${html}</p>`;
+// Temps de fond optimal : résultat, ce qui l'arrête, et les limites vérifiées
+function optimalBox(cfg) {
+  const o = optimalBottomTime(cfg);
+  const chosen = o.max !== null && cfg.bottomTime === o.max;
+  const button = o.max === null ? '' : `<button type="button" class="primary" data-optimal="${o.max}"${chosen ? ' disabled' : ''}>${esc(t(chosen ? 'o_used' : 'o_use', { n: o.max }))}</button>`;
+  const rules = [
+    t('o_rule_reserve', { reserve: cfg.reservePressure }),
+    t('o_rule_minGas', { divers: cfg.minGasDivers, stress: cfg.minGasStressFactor, problem: cfg.minGasProblemMin }),
+    ...(cfg.gases.length > 1 ? [t('o_rule_lost')] : []),
+    t('o_rule_oxygen', OPTIMAL_LIMITS),
+    ...(cfg.runtimeLimit > 0 ? [t('o_rule_runtime', { limit: cfg.runtimeLimit })] : []),
+    cfg.decoLimit > 0 ? t('o_rule_deco', { limit: cfg.decoLimit }) : t('o_rule_noDeco'),
+  ];
+  return `<section class="optimal${o.max === null || cfg.bottomTime > o.max ? ' low' : ''}">
+    <div class="optimal-head"><h3>${esc(t('o_title'))}</h3>${o.max === null ? '' : `<b>${o.max} min</b>`}${button}</div>
+    <p>${esc(optimalText(o, cfg.bottomTime, t))}</p>
+    <details><summary>${esc(t('o_rules'))}</summary><ul>${rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>
+  </section>`;
 }
 
 function render(plan, cfg) {
@@ -447,6 +459,7 @@ function render(plan, cfg) {
 
   $('result').innerHTML = `
     <h2>${t('plan')} · ${cfg.depth} m / ${cfg.bottomTime} min · GF ${cfg.gfLow}/${cfg.gfHigh}</h2>
+    ${optimalBox(cfg)}
     <div class="tiles">
       <div class="tile hero"><b>${fmt(plan.runtime)}</b><span>${t('runtime')}</span></div>
       <div class="tile"><b>${fmt(plan.tts)}</b><span>${t('tts')}</span></div>
@@ -457,7 +470,6 @@ function render(plan, cfg) {
     ? `<div class="tile ${plan.minGas.ok ? '' : 'low'}"><b>${fmt(Math.max(0, plan.minGas.pressureAtBottomEnd))}</b><span>${t('liftoff')}<br>min ${fmt(plan.minGas.bar)}</span></div>`
     : `<div class="tile"><b>${fmt(plan.otu)}</b><span>OTU</span></div>`}
     </div>
-    ${maxBottomLine(cfg)}
     ${plan.repetitive ? `<p class="meta">${esc(t('repetNote'))}</p>` : ''}
     ${warnings}
     <div class="chart-tip" id="chartTip" hidden></div>
@@ -479,8 +491,9 @@ let lastInput = null; // entrée exacte du planificateur (plongée successive in
 function update() {
   refreshGfButton();
   save();
+  let cfg = null;
   try {
-    let cfg = readConfig();
+    cfg = readConfig();
     if (previousDive) cfg = withPreviousDive(cfg, previousDive, cfg.surfaceInterval).input;
     const plan = planDive(cfg);
     lastPlan = plan;
@@ -492,7 +505,10 @@ function update() {
     lastPlan = null;
     lastInput = null;
     updateBadges(null, 0);
-    $('result').innerHTML = `<h2>${t('plan')}</h2><p class="error">${esc(errorText(e))}</p>`;
+    // Temps fond vide ou trop court : le temps optimal reste calculable, car il n'en dépend pas.
+    let box = '';
+    if (cfg) { try { box = optimalBox(cfg); } catch { /* même erreur que le plan, déjà affichée */ } }
+    $('result').innerHTML = `<h2>${t('plan')}</h2><p class="error">${esc(errorText(e))}</p>${box}`;
   }
 }
 
@@ -762,6 +778,12 @@ $('addGas').addEventListener('click', () => {
   update();
 });
 $('ppO2Deco').addEventListener('input', refreshAutoSwitchDepths);
+$('result').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-optimal]');
+  if (!b) return;
+  $('bottomTime').value = b.dataset.optimal;
+  update();
+});
 for (const f of NUM_FIELDS) $(f).addEventListener('input', update);
 update();
 

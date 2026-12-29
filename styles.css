@@ -140,6 +140,16 @@ td.low, .low b { color: var(--danger); }
 td.ok { color: var(--accent); }
 .mingas { font-size: 14px; margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; border-left: 4px solid var(--accent); background: rgba(255,255,255,0.03); }
 .mingas.low { border-color: var(--danger); }
+.optimal { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--accent); background: var(--panel-2); font-size: 14px; }
+.optimal.low { border-color: var(--danger); }
+.optimal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.optimal-head h3 { margin: 0; flex: 1 1 100%; }
+.optimal-head b { font-size: 28px; line-height: 1.1; flex: 1; color: var(--accent); font-variant-numeric: tabular-nums; }
+.optimal-head button:disabled { opacity: 0.55; }
+.optimal p { margin: 8px 0; }
+.optimal details { color: var(--muted); font-size: 13px; }
+.optimal summary { padding: 6px 0; cursor: pointer; }
+.optimal ul { margin: 4px 0 0; padding-left: 18px; }
 .sc-stops { display: block; font-size: 12px; color: var(--muted); }
 tr.sc-danger td:first-child::before { content: '⚠ '; color: var(--danger); }
 .prev-limit { margin: 0 0 8px; font-size: 13px; color: var(--warn); }
